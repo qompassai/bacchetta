@@ -1,0 +1,429 @@
+// Bosun GUI — the graphical front end for the bosun provisioning
+// server. Same surfaces as bosun-tui: inventory, diagnostics,
+// approvals, plus settings (the GUI owns its renderer, so the
+// font switcher here is real and persisted).
+//
+// Colours are NOT defined here: the Theme global carries fallback
+// literals only so the file previews standalone; at startup Rust
+// overwrites every value from bosun-ui-core's canonical tokens,
+// and the theme-agreement test reads them back and compares.
+
+import { ListView, ScrollView, LineEdit, VerticalBox } from "std-widgets.slint";
+
+export struct DeviceItem {
+    id: string,
+    label: string,
+    platform: string,
+    enrollment: string,
+    transport: string,
+    capabilities: string,
+}
+
+export struct PendingItem {
+    seq: int,
+    summary: string,
+    verdict: string,
+}
+
+export global Theme {
+    in property <color> fg: #6EE7FF;
+    in property <color> bg: #0A0E14;
+    in property <color> secondary: #7DD7FD;
+    in property <color> panel: #101823;
+    in property <color> border: #1E3A4C;
+    in property <string> font-family: "DaddyTimeMono Nerd Font";
+}
+
+component ThemedButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> active: false;
+    callback clicked();
+    background: active ? Theme.fg : Theme.panel;
+    border-color: Theme.border;
+    border-width: 1px;
+    height: 36px;
+    min-width: 120px;
+    Text {
+        text: root.text;
+        color: root.active ? Theme.bg : Theme.fg;
+        font-family: Theme.font-family;
+        font-size: 14px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Bosun — device provisioning";
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+    default-font-size: 14px;
+    preferred-width: 1080px;
+    preferred-height: 700px;
+
+    in property <[DeviceItem]> devices;
+    in property <[PendingItem]> pending;
+    in property <[string]> font-candidates;
+    in property <string> current-font: "";
+    in property <string> diag-output: "";
+    in property <string> status: "";
+    in-out property <int> view: 0; // 0 inventory · 1 diagnostics · 2 approvals · 3 settings
+    in-out property <int> selected-device: 0;
+
+    callback run-diagnostics();
+    callback run-package-list();
+    callback add-pending(string);
+    callback remove-pending(int);
+    callback approver-changed(string);
+    callback package-changed(string);
+    callback choose-font(string);
+
+    HorizontalLayout {
+        // ── navigation ────────────────────────────────────────
+        Rectangle {
+            width: 190px;
+            background: Theme.panel;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+                Text {
+                    text: "BOSUN";
+                    color: Theme.fg;
+                    font-family: Theme.font-family;
+                    font-size: 20px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: "device provisioning";
+                    color: Theme.secondary;
+                    font-family: Theme.font-family;
+                    font-size: 12px;
+                }
+                Rectangle { height: 12px; }
+                ThemedButton {
+                    text: "Inventory";
+                    active: root.view == 0;
+                    clicked => { root.view = 0; }
+                }
+                ThemedButton {
+                    text: "Diagnostics";
+                    active: root.view == 1;
+                    clicked => { root.view = 1; }
+                }
+                ThemedButton {
+                    text: "Approvals";
+                    active: root.view == 2;
+                    clicked => { root.view = 2; }
+                }
+                ThemedButton {
+                    text: "Settings";
+                    active: root.view == 3;
+                    clicked => { root.view = 3; }
+                }
+                Rectangle { vertical-stretch: 1; }
+                Text {
+                    text: root.status;
+                    color: Theme.secondary;
+                    font-family: Theme.font-family;
+                    font-size: 11px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        // ── inventory ─────────────────────────────────────────
+        if root.view == 0: HorizontalLayout {
+            padding: 12px;
+            spacing: 12px;
+            ListView {
+                width: 46%;
+                for device[idx] in root.devices: Rectangle {
+                    height: 44px;
+                    background: idx == root.selected-device ? Theme.panel : Theme.bg;
+                    border-color: Theme.border;
+                    border-width: 1px;
+                    VerticalLayout {
+                        padding: 6px;
+                        Text {
+                            text: device.id;
+                            color: Theme.fg;
+                            font-family: Theme.font-family;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: device.label;
+                            color: Theme.secondary;
+                            font-family: Theme.font-family;
+                            font-size: 12px;
+                        }
+                    }
+                    TouchArea {
+                        clicked => { root.selected-device = idx; }
+                    }
+                }
+            }
+            Rectangle {
+                background: Theme.bg;
+                border-color: Theme.border;
+                border-width: 1px;
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 6px;
+                    if root.devices.length > 0: Text {
+                        text: root.devices[root.selected-device].label;
+                        color: Theme.fg;
+                        font-family: Theme.font-family;
+                        font-size: 17px;
+                        font-weight: 700;
+                    }
+                    if root.devices.length > 0: Text {
+                        text: "id          " + root.devices[root.selected-device].id;
+                        color: Theme.fg;
+                        font-family: Theme.font-family;
+                    }
+                    if root.devices.length > 0: Text {
+                        text: "platform    " + root.devices[root.selected-device].platform;
+                        color: Theme.fg;
+                        font-family: Theme.font-family;
+                    }
+                    if root.devices.length > 0: Text {
+                        text: "enrollment  " + root.devices[root.selected-device].enrollment;
+                        color: Theme.fg;
+                        font-family: Theme.font-family;
+                    }
+                    if root.devices.length > 0: Text {
+                        text: "transport   " + root.devices[root.selected-device].transport;
+                        color: Theme.fg;
+                        font-family: Theme.font-family;
+                    }
+                    if root.devices.length > 0: Text {
+                        text: "declared capabilities";
+                        color: Theme.secondary;
+                        font-family: Theme.font-family;
+                    }
+                    if root.devices.length > 0: Text {
+                        text: root.devices[root.selected-device].capabilities;
+                        color: Theme.fg;
+                        font-family: Theme.font-family;
+                        wrap: word-wrap;
+                    }
+                    if root.devices.length == 0: Text {
+                        text: "no devices in inventory";
+                        color: Theme.secondary;
+                        font-family: Theme.font-family;
+                    }
+                }
+            }
+        }
+
+        // ── diagnostics ───────────────────────────────────────
+        if root.view == 1: HorizontalLayout {
+            padding: 12px;
+            spacing: 12px;
+            ListView {
+                width: 30%;
+                for device[idx] in root.devices: Rectangle {
+                    height: 44px;
+                    background: idx == root.selected-device ? Theme.panel : Theme.bg;
+                    border-color: Theme.border;
+                    border-width: 1px;
+                    VerticalLayout {
+                        padding: 6px;
+                        Text {
+                            text: device.id;
+                            color: Theme.fg;
+                            font-family: Theme.font-family;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: device.platform;
+                            color: Theme.secondary;
+                            font-family: Theme.font-family;
+                            font-size: 12px;
+                        }
+                    }
+                    TouchArea {
+                        clicked => { root.selected-device = idx; }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Text {
+                    text: "read-only queries — diagnostics never pass the gate";
+                    color: Theme.secondary;
+                    font-family: Theme.font-family;
+                    font-size: 12px;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    ThemedButton {
+                        text: "Run diagnostics";
+                        clicked => { root.run-diagnostics(); }
+                    }
+                    ThemedButton {
+                        text: "Package list";
+                        clicked => { root.run-package-list(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    Text {
+                        text: root.diag-output;
+                        color: Theme.fg;
+                        font-family: Theme.font-family;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+
+        // ── approvals ─────────────────────────────────────────
+        if root.view == 2: VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+            Text {
+                text: "pending actions — the gate decides; this UI never executes";
+                color: Theme.secondary;
+                font-family: Theme.font-family;
+                font-size: 12px;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                ThemedButton {
+                    text: "Queue install";
+                    clicked => { root.add-pending("package_install"); }
+                }
+                ThemedButton {
+                    text: "Queue update";
+                    clicked => { root.add-pending("package_update"); }
+                }
+                ThemedButton {
+                    text: "Queue reboot";
+                    clicked => { root.add-pending("reboot"); }
+                }
+                ThemedButton {
+                    text: "Queue push wake";
+                    clicked => { root.add-pending("push_wake"); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: "package";
+                    color: Theme.secondary;
+                    font-family: Theme.font-family;
+                    vertical-alignment: center;
+                }
+                LineEdit {
+                    width: 260px;
+                    edited(text) => { root.package-changed(text); }
+                }
+                Text {
+                    text: "approver";
+                    color: Theme.secondary;
+                    font-family: Theme.font-family;
+                    vertical-alignment: center;
+                }
+                LineEdit {
+                    width: 200px;
+                    edited(text) => { root.approver-changed(text); }
+                }
+            }
+            ListView {
+                vertical-stretch: 1;
+                for item[idx] in root.pending: Rectangle {
+                    height: 40px;
+                    background: Theme.panel;
+                    border-color: Theme.border;
+                    border-width: 1px;
+                    HorizontalLayout {
+                        padding: 8px;
+                        spacing: 10px;
+                        Text {
+                            text: "#" + item.seq + " " + item.summary;
+                            color: Theme.fg;
+                            font-family: Theme.font-family;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: item.verdict;
+                            color: Theme.secondary;
+                            font-family: Theme.font-family;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        ThemedButton {
+                            text: "Remove";
+                            min-width: 80px;
+                            height: 26px;
+                            clicked => { root.remove-pending(idx); }
+                        }
+                    }
+                }
+            }
+            Text {
+                text: "An ALLOWED verdict is the gate's answer on a presented approval. Execution is the server's alone: it verifies the approval token against its key before acting.";
+                color: Theme.secondary;
+                font-family: Theme.font-family;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+
+        // ── settings ──────────────────────────────────────────
+        if root.view == 3: VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+            Text {
+                text: "Font";
+                color: Theme.fg;
+                font-family: Theme.font-family;
+                font-size: 17px;
+                font-weight: 700;
+            }
+            Text {
+                text: "current: " + root.current-font + " — the choice is saved to ui-settings.json in the bosun home and applies on the next start too.";
+                color: Theme.secondary;
+                font-family: Theme.font-family;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            ListView {
+                vertical-stretch: 1;
+                for family in root.font-candidates: Rectangle {
+                    height: 40px;
+                    background: family == root.current-font ? Theme.panel : Theme.bg;
+                    border-color: Theme.border;
+                    border-width: 1px;
+                    Text {
+                        text: family;
+                        color: Theme.fg;
+                        font-family: family;
+                        font-size: 15px;
+                        vertical-alignment: center;
+                        x: 10px;
+                    }
+                    TouchArea {
+                        clicked => { root.choose-font(family); }
+                    }
+                }
+            }
+            Text {
+                text: "Each row is drawn in its own family. The TUI cannot switch fonts — the terminal owns its font; the GUI's choice is recorded in the shared settings file (see bosun-tui's README).";
+                color: Theme.secondary;
+                font-family: Theme.font-family;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

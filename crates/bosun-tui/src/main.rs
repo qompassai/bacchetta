@@ -35,7 +35,7 @@ fn main() -> std::io::Result<()> {
             .get(1)
             .map(String::as_str)
             .unwrap_or("bosun-tui-capture.txt");
-        return capture_text(path);
+        return capture_text(path).map_err(|e| std::io::Error::other(e.to_string()));
     }
     let home = bosun_ui_core::model::home_dir().map_err(std::io::Error::other)?;
     run(App::load(home))
@@ -44,7 +44,7 @@ fn main() -> std::io::Result<()> {
 /// Render the fixture fleet's surfaces into a text file: one
 /// section per view, plus the approvals view a second time with a
 /// presented approver so all three verdict states appear.
-fn capture_text(path: &str) -> std::io::Result<()> {
+fn capture_text(path: &str) -> Result<(), Box<dyn std::error::Error>> {
     let backend = TestBackend::new(112, 34);
     let mut terminal = Terminal::new(backend)?;
     let mut app = App::fixture();

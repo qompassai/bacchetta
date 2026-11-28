@@ -6,7 +6,7 @@ license = "Apache-2.0"
 description = "Qompass remote device provisioning MCP: diagnostics and operator-gated package management for Android, Windows, and iOS (full MDM)."
 
 [workspace]
-members = [".", "crates/bosun-ui-core", "crates/bosun-tui"]
+members = [".", "crates/bosun-ui-core", "crates/bosun-tui", "crates/bosun-gui"]
 resolver = "2"
 
 [dependencies]
