@@ -114,6 +114,31 @@ and are served inside the device record itself:
   only). Subcommands: `bosun mdm-serve`, `bosun ca-init`,
   `bosun approve`. Full detail in `STAGE1.md`.
 
+## Front ends
+
+Two operator front ends over the same server state, sharing one
+theme and one settings file via `crates/bosun-ui-core`:
+
+- **`bosun-tui`** (`crates/bosun-tui`): ratatui terminal UI —
+  inventory, read-only diagnostics, and the pending-approvals
+  queue. A terminal renders with the terminal's font; the
+  crate's README ships the configuration for the estate
+  default, Daddy Time Mono Nerd Font.
+- **`bosun-gui`** (`crates/bosun-gui`): Slint 1.19.1 window with
+  the same surfaces plus Settings, where the font switcher is
+  real: Daddy Time Mono Nerd Font by default, seven verified
+  Nerd Font families, the choice persisted to `ui-settings.json`
+  in the bosun home.
+
+Theme (Owner commission 2026-11-28): icy electric blue `#6EE7FF`
+on dark blue-charcoal `#0A0E14` (WCAG contrast 13.39:1), defined
+once in `bosun-ui-core::theme` and consumed by both front ends;
+agreement tests pin the tokens and read each front end's
+effective colours back. Neither front end executes a mutation:
+both compose pending actions and show the gate's verdict from
+`gate::decide()` itself; execution remains the server's, behind
+its verified approval channel.
+
 ## The path to 1.0
 
 - **Stage 0 (this tree)**: scaffold, capability model, gate,
