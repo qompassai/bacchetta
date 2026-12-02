@@ -1,7 +1,7 @@
 //! A bounded plist (XML) reader/writer over `serde_json::Value`.
 //!
 //! The MDM protocol speaks Apple plist XML and nothing else, so
-//! bosun needs exactly one plist codec. This one is deliberately
+//! bacchetta needs exactly one plist codec. This one is deliberately
 //! small and paranoid, in the estate's hand-rolled-parser style:
 //!
 //! - Input is bounded three ways before any structure is built:

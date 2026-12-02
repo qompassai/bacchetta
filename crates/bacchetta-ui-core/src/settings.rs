@@ -1,6 +1,6 @@
 //! UI settings shared by both front ends: today that is the font
 //! family choice. Persisted as JSON at `ui-settings.json` in the
-//! bosun home (the same directory as the inventory), so the TUI,
+//! bacchetta home (the same directory as the inventory), so the TUI,
 //! the GUI, and the server all agree on where per-installation
 //! state lives.
 //!
@@ -44,7 +44,7 @@ impl Default for UiSettings {
     }
 }
 
-/// Where the settings live under a bosun home directory.
+/// Where the settings live under a bacchetta home directory.
 pub fn settings_path(home: &Path) -> PathBuf {
     home.join("ui-settings.json")
 }
@@ -77,7 +77,8 @@ mod tests {
     use super::*;
 
     fn temp_home(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("bosun-ui-test-{}-{tag}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("bacchetta-ui-test-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }

@@ -1,11 +1,11 @@
-// Bosun GUI — the graphical front end for the bosun provisioning
-// server. Same surfaces as bosun-tui: inventory, diagnostics,
+// Bacchetta GUI — the graphical front end for the bacchetta provisioning
+// server. Same surfaces as bacchetta-tui: inventory, diagnostics,
 // approvals, plus settings (the GUI owns its renderer, so the
 // font switcher here is real and persisted).
 //
 // Colours are NOT defined here: the Theme global carries fallback
 // literals only so the file previews standalone; at startup Rust
-// overwrites every value from bosun-ui-core's canonical tokens,
+// overwrites every value from bacchetta-ui-core's canonical tokens,
 // and the theme-agreement test reads them back and compares.
 
 import { ListView, ScrollView, LineEdit, VerticalBox } from "std-widgets.slint";
@@ -59,7 +59,7 @@ component ThemedButton inherits Rectangle {
 }
 
 export component AppWindow inherits Window {
-    title: "Bosun — device provisioning";
+    title: "Bacchetta — device provisioning";
     background: Theme.bg;
     default-font-family: Theme.font-family;
     default-font-size: 14px;
@@ -92,7 +92,7 @@ export component AppWindow inherits Window {
                 padding: 12px;
                 spacing: 8px;
                 Text {
-                    text: "BOSUN";
+                    text: "BACCHETTA";
                     color: Theme.fg;
                     font-family: Theme.font-family;
                     font-size: 20px;
@@ -174,6 +174,7 @@ export component AppWindow inherits Window {
                 VerticalLayout {
                     padding: 12px;
                     spacing: 6px;
+                    alignment: start;
                     if root.devices.length > 0: Text {
                         text: root.devices[root.selected-device].label;
                         color: Theme.fg;
@@ -391,7 +392,7 @@ export component AppWindow inherits Window {
                 font-weight: 700;
             }
             Text {
-                text: "current: " + root.current-font + " — the choice is saved to ui-settings.json in the bosun home and applies on the next start too.";
+                text: "current: " + root.current-font + " — the choice is saved to ui-settings.json in the bacchetta home and applies on the next start too.";
                 color: Theme.secondary;
                 font-family: Theme.font-family;
                 font-size: 12px;
@@ -418,7 +419,7 @@ export component AppWindow inherits Window {
                 }
             }
             Text {
-                text: "Each row is drawn in its own family. The TUI cannot switch fonts — the terminal owns its font; the GUI's choice is recorded in the shared settings file (see bosun-tui's README).";
+                text: "Each row is drawn in its own family. The TUI cannot switch fonts — the terminal owns its font; the GUI's choice is recorded in the shared settings file (see bacchetta-tui's README).";
                 color: Theme.secondary;
                 font-family: Theme.font-family;
                 font-size: 12px;

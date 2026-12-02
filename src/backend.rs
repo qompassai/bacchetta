@@ -305,7 +305,7 @@ impl IosMdmBackend {
             "device": device.id,
             "delivery": "queued",
             "command_uuid": uuid,
-            "note": "queued in the MDM state; the device receives it at its next check-in (wake it with bosun_mdm_send_push) and the response lands against this record — read it with bosun_mdm_queue",
+            "note": "queued in the MDM state; the device receives it at its next check-in (wake it with bacchetta_mdm_send_push) and the response lands against this record — read it with bacchetta_mdm_queue",
         }))
     }
 }

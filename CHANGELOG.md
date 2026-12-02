@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.0 (as bacchetta) — 2026-12-02
+
+**Renamed: `bosun` -> `bacchetta`** (Owner ruling 2026-12-02: the
+Italian word for the conductor's baton). The GitHub repo
+`qompassai/bosun` was renamed to `qompassai/bacchetta` via the API
+(the old URL redirects); the crate, binary, MCP server name, tool
+names, environment variables (`BOSUN_*` -> `BACCHETTA_*`), and the
+registry identity (`ai.qompass/bosun` -> `ai.qompass/bacchetta`) all
+carry the new name. The new name starts its own version line at
+0.1.0; `bosun` 0.1.3 remains published on crates.io under the old
+name permanently, and its Zenodo DOI (10.5281/zenodo.24731494)
+stays attached to the bosun release. Wire-visible renames of note:
+the approval-token domain string (`bosun-approval-v1` ->
+`bacchetta-approval-v1`) and the MDM command UUID prefix
+(`bosun-cmd-` -> `bacchetta-cmd-`). No functional changes.
+
 ## 0.1.3 — 2026-11-27
 
 Patch: publish-metadata correction — the crates.io publish wire format

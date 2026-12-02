@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 use crate::capability::DeviceRecord;
 
 /// Environment variable naming the store home. Default:
-/// `~/.local/share/bosun`.
-pub const ENV_HOME: &str = "BOSUN_HOME";
+/// `~/.local/share/bacchetta`.
+pub const ENV_HOME: &str = "BACCHETTA_HOME";
 
 /// Hard bound on the inventory file. 256 KiB is thousands of
 /// device records; anything larger is corruption or abuse.
@@ -52,10 +52,10 @@ impl Store {
         let home = std::env::var_os("HOME").ok_or_else(|| {
             StoreError::new(
                 "store_home_unresolved",
-                "neither BOSUN_HOME nor HOME is set".to_string(),
+                "neither BACCHETTA_HOME nor HOME is set".to_string(),
             )
         })?;
-        Ok(PathBuf::from(home).join(".local/share/bosun/inventory.json"))
+        Ok(PathBuf::from(home).join(".local/share/bacchetta/inventory.json"))
     }
 
     /// Load the inventory, or start empty when the file does not
@@ -192,7 +192,7 @@ mod tests {
     }
 
     fn temp_store(tag: &str) -> (PathBuf, Store) {
-        let dir = std::env::temp_dir().join(format!("bosun-test-{}-{tag}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bacchetta-test-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("inventory.json");
         let store = Store::load(path.clone()).expect("fresh store loads");
@@ -227,7 +227,8 @@ mod tests {
 
     #[test]
     fn corrupt_inventory_is_an_error_not_a_reset() {
-        let dir = std::env::temp_dir().join(format!("bosun-test-{}-corrupt", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("bacchetta-test-{}-corrupt", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("mkdir");
         let path = dir.join("inventory.json");

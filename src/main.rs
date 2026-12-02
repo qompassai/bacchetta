@@ -1,4 +1,4 @@
-//! bosun — MCP server for remote device provisioning (stdio).
+//! bacchetta — MCP server for remote device provisioning (stdio).
 //!
 //! One provisioning surface for the household fleet: device
 //! inventory and diagnostics for Android, Windows, and iOS, with
@@ -15,14 +15,14 @@
 //! `-32022` error.
 //!
 //! Usage:
-//! - `bosun` — the MCP server (unknown arguments are warned
+//! - `bacchetta` — the MCP server (unknown arguments are warned
 //!   about and ignored). The inventory lives at
-//!   `$BOSUN_HOME/inventory.json`, defaulting to
-//!   `~/.local/share/bosun/inventory.json`.
-//! - `bosun mdm-serve` — the MDM HTTPS server (check-in,
+//!   `$BACCHETTA_HOME/inventory.json`, defaulting to
+//!   `~/.local/share/bacchetta/inventory.json`.
+//! - `bacchetta mdm-serve` — the MDM HTTPS server (check-in,
 //!   command channel, SCEP, profile download).
-//! - `bosun ca-init` — create the local SCEP CA under the home.
-//! - `bosun approve --action A --by NAME [--device ID]
+//! - `bacchetta ca-init` — create the local SCEP CA under the home.
+//! - `bacchetta approve --action A --by NAME [--device ID]
 //!   [--ttl SECONDS]` — mint an approval-channel token on
 //!   stdout (creating the approval key on first use).
 
@@ -32,12 +32,12 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use bosun::approval::{self, ApprovalKey, DEFAULT_TTL_SECONDS, MAX_TTL_SECONDS};
-use bosun::config::MdmConfig;
-use bosun::gate::Action;
-use bosun::mdmhttp;
-use bosun::scep::LocalCa;
-use bosun::{guard, server, store};
+use bacchetta::approval::{self, ApprovalKey, DEFAULT_TTL_SECONDS, MAX_TTL_SECONDS};
+use bacchetta::config::MdmConfig;
+use bacchetta::gate::Action;
+use bacchetta::mdmhttp;
+use bacchetta::scep::LocalCa;
+use bacchetta::{guard, server, store};
 use rmcp::ServiceExt;
 use rmcp::transport::async_rw::AsyncRwTransport;
 use tokio::sync::Mutex;
@@ -57,21 +57,21 @@ fn mdm_serve_cmd() -> ExitCode {
     let home = match home_from_env() {
         Ok(h) => h,
         Err(e) => {
-            eprintln!("bosun: {e}");
+            eprintln!("bacchetta: {e}");
             return ExitCode::FAILURE;
         }
     };
     let config = match MdmConfig::from_env(&home) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("bosun: {}: {}", e.code, e.message);
+            eprintln!("bacchetta: {}: {}", e.code, e.message);
             return ExitCode::FAILURE;
         }
     };
     match mdmhttp::serve(mdmhttp::Context::new(home, config)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("bosun mdm-serve: {}: {}", e.code, e.message);
+            eprintln!("bacchetta mdm-serve: {}: {}", e.code, e.message);
             ExitCode::FAILURE
         }
     }
@@ -81,7 +81,7 @@ fn ca_init_cmd() -> ExitCode {
     let home = match home_from_env() {
         Ok(h) => h,
         Err(e) => {
-            eprintln!("bosun: {e}");
+            eprintln!("bacchetta: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -91,7 +91,7 @@ fn ca_init_cmd() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("bosun ca-init: {}: {}", e.code, e.message);
+            eprintln!("bacchetta ca-init: {}: {}", e.code, e.message);
             ExitCode::FAILURE
         }
     }
@@ -115,40 +115,40 @@ fn approve_cmd(args: &[String]) -> ExitCode {
                     .unwrap_or(DEFAULT_TTL_SECONDS)
             }
             other => {
-                eprintln!("bosun approve: unknown flag {other}");
+                eprintln!("bacchetta approve: unknown flag {other}");
                 return ExitCode::FAILURE;
             }
         }
     }
     let (Some(action), Some(by)) = (action, by) else {
         eprintln!(
-            "usage: bosun approve --action <action> --by <name> [--device <id>] [--ttl <seconds>]"
+            "usage: bacchetta approve --action <action> --by <name> [--device <id>] [--ttl <seconds>]"
         );
         return ExitCode::FAILURE;
     };
     if Action::parse(&action).is_none() {
-        eprintln!("bosun approve: unknown action {action:?}");
+        eprintln!("bacchetta approve: unknown action {action:?}");
         return ExitCode::FAILURE;
     }
     if by.trim().is_empty() {
-        eprintln!("bosun approve: --by must name the approver");
+        eprintln!("bacchetta approve: --by must name the approver");
         return ExitCode::FAILURE;
     }
     if ttl == 0 || ttl > MAX_TTL_SECONDS {
-        eprintln!("bosun approve: --ttl must be 1..={MAX_TTL_SECONDS} seconds");
+        eprintln!("bacchetta approve: --ttl must be 1..={MAX_TTL_SECONDS} seconds");
         return ExitCode::FAILURE;
     }
     let home = match home_from_env() {
         Ok(h) => h,
         Err(e) => {
-            eprintln!("bosun: {e}");
+            eprintln!("bacchetta: {e}");
             return ExitCode::FAILURE;
         }
     };
     let config = match MdmConfig::from_env(&home) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("bosun: {}: {}", e.code, e.message);
+            eprintln!("bacchetta: {}: {}", e.code, e.message);
             return ExitCode::FAILURE;
         }
     };
@@ -156,19 +156,19 @@ fn approve_cmd(args: &[String]) -> ExitCode {
         Ok(Some(k)) => k,
         Ok(None) => {
             eprintln!(
-                "bosun approve: no approval key at {}; creating one (0600)",
+                "bacchetta approve: no approval key at {}; creating one (0600)",
                 config.approval_key_file.display()
             );
             match ApprovalKey::create(&config.approval_key_file) {
                 Ok(k) => k,
                 Err(e) => {
-                    eprintln!("bosun approve: {}: {}", e.code, e.message);
+                    eprintln!("bacchetta approve: {}: {}", e.code, e.message);
                     return ExitCode::FAILURE;
                 }
             }
         }
         Err(e) => {
-            eprintln!("bosun approve: {}: {}", e.code, e.message);
+            eprintln!("bacchetta approve: {}: {}", e.code, e.message);
             return ExitCode::FAILURE;
         }
     };
@@ -179,7 +179,7 @@ fn approve_cmd(args: &[String]) -> ExitCode {
     let expires = now + ttl;
     let token = approval::mint(&key, &action, device.as_deref(), &by, expires);
     eprintln!(
-        "bosun approve: token for action={action} device={} by={by} expires={expires}",
+        "bacchetta approve: token for action={action} device={} by={by} expires={expires}",
         device.as_deref().unwrap_or("-")
     );
     println!("{token}");
@@ -197,7 +197,7 @@ async fn run() -> std::io::Result<()> {
     let (client_read, client_write) = tokio::io::split(client_side);
     let stdout: guard::SharedStdout = Arc::new(Mutex::new(tokio::io::stdout()));
 
-    let handler = server::BosunServer::new(store);
+    let handler = server::BacchettaServer::new(store);
     let serve = tokio::spawn(async move {
         let transport = AsyncRwTransport::new_server(server_read, server_write);
         match handler.serve(transport).await {
@@ -237,7 +237,7 @@ fn main() -> ExitCode {
         _ => {}
     }
     for arg in &args {
-        eprintln!("bosun: ignoring unknown arg {arg}");
+        eprintln!("bacchetta: ignoring unknown arg {arg}");
     }
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -246,14 +246,14 @@ fn main() -> ExitCode {
     {
         Ok(runtime) => runtime,
         Err(e) => {
-            eprintln!("bosun: cannot start runtime: {e}");
+            eprintln!("bacchetta: cannot start runtime: {e}");
             return ExitCode::FAILURE;
         }
     };
     match runtime.block_on(run()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("bosun: serve loop ended: {e}");
+            eprintln!("bacchetta: serve loop ended: {e}");
             ExitCode::FAILURE
         }
     }

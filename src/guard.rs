@@ -1,4 +1,4 @@
-//! The era guard: bosun speaks the MCP modern era only
+//! The era guard: bacchetta speaks the MCP modern era only
 //! (2026-07-28). The guard owns the stdio front door; the rmcp
 //! service sits behind an in-process duplex and never sees a
 //! legacy handshake.
@@ -67,7 +67,7 @@ fn refusal_frame(id: &Value) -> String {
         "error": {
             "code": UNSUPPORTED_PROTOCOL_VERSION,
             "message": format!(
-                "unsupported protocol version: bosun speaks MCP {SUPPORTED_ERA} only; open with server/discover"
+                "unsupported protocol version: bacchetta speaks MCP {SUPPORTED_ERA} only; open with server/discover"
             ),
             "data": {"supported": [SUPPORTED_ERA]},
         },

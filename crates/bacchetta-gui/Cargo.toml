@@ -1,13 +1,13 @@
 [package]
-name = "bosun-gui"
+name = "bacchetta-gui"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-description = "Graphical front end for the bosun provisioning server (Slint): device inventory, read-only diagnostics, pending approvals, and settings with a persisted font switcher. Same state and theme as bosun-tui."
+description = "Graphical front end for the bacchetta provisioning server (Slint): device inventory, read-only diagnostics, pending approvals, and settings with a persisted font switcher. Same state and theme as bacchetta-tui."
 
 [dependencies]
-bosun = { path = "../.." }
-bosun-ui-core = { path = "../bosun-ui-core" }
+bacchetta = { path = "../.." }
+bacchetta-ui-core = { path = "../bacchetta-ui-core" }
 serde_json = "1"
 slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "backend-winit", "renderer-femtovg", "renderer-software"] }
 tokio = { version = "1", features = ["rt"] }

@@ -1,18 +1,18 @@
-//! bosun-gui library: the compiled Slint surface plus the theme
+//! bacchetta-gui library: the compiled Slint surface plus the theme
 //! and font application both the binary and the theme-agreement
-//! test use. Colours come from `bosun_ui_core::theme` — the one
+//! test use. Colours come from `bacchetta_ui_core::theme` — the one
 //! canonical definition — copied into the Slint `Theme` global at
 //! startup; the `.slint` file's literals are standalone-preview
 //! fallbacks only.
 //!
-//! No `#![forbid(unsafe_code)]` here, unlike the other bosun
+//! No `#![forbid(unsafe_code)]` here, unlike the other bacchetta
 //! crates: Slint's generated code annotates its vtable statics
 //! with `#[allow(unsafe_code)]`, which a crate-level forbid
 //! rejects (E0453). The handwritten code in this crate contains
 //! no unsafe; the generated code is Slint's own.
 
-use bosun_ui_core::settings::UiSettings;
-use bosun_ui_core::theme::{Rgb, TOKENS};
+use bacchetta_ui_core::settings::UiSettings;
+use bacchetta_ui_core::theme::{Rgb, TOKENS};
 use slint::Color;
 
 slint::include_modules!();
@@ -24,10 +24,10 @@ fn color(rgb: Rgb) -> Color {
 /// The GUI's effective theme tokens, read back from a window
 /// after `apply_theme` — the readback the agreement test compares
 /// against the canonical set.
-pub fn effective_tokens(ui: &AppWindow) -> bosun_ui_core::theme::Tokens {
+pub fn effective_tokens(ui: &AppWindow) -> bacchetta_ui_core::theme::Tokens {
     let theme = ui.global::<Theme>();
     let read = |c: Color| Rgb::new(c.red(), c.green(), c.blue());
-    bosun_ui_core::theme::Tokens {
+    bacchetta_ui_core::theme::Tokens {
         fg: read(theme.get_fg()),
         bg: read(theme.get_bg()),
         secondary: read(theme.get_secondary()),

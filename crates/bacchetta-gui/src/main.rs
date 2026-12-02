@@ -1,15 +1,15 @@
-//! bosun-gui — graphical front end for the bosun provisioning
-//! server. The same surfaces as bosun-tui (inventory, read-only
+//! bacchetta-gui — graphical front end for the bacchetta provisioning
+//! server. The same surfaces as bacchetta-tui (inventory, read-only
 //! diagnostics, pending approvals) plus settings, where the font
 //! switcher lives: the GUI owns its renderer, so the switch is
 //! real, applied live, and persisted to `ui-settings.json` in the
-//! bosun home. Like the TUI, this app composes and judges
+//! bacchetta home. Like the TUI, this app composes and judges
 //! mutations through the server's gate but never executes them.
 //!
 //! Usage:
-//! - `bosun-gui` — the window.
-//! - `bosun-gui --font <family>` — persist a font choice, then run.
-//! - `bosun-gui --screenshot <path.ppm> [--view <0-3>] [--font <family>]`
+//! - `bacchetta-gui` — the window.
+//! - `bacchetta-gui --font <family>` — persist a font choice, then run.
+//! - `bacchetta-gui --screenshot <path.ppm> [--view <0-3>] [--font <family>]`
 //!   — headless software-renderer capture (build gates), then exit.
 //!
 //! (No forbid(unsafe_code): see the library root for why Slint
@@ -20,11 +20,11 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use bosun::capability::DeviceRecord;
-use bosun::gate::{Action, Approval};
-use bosun_gui::{AppWindow, DeviceItem, PendingItem};
-use bosun_ui_core::model::{self, PendingAction};
-use bosun_ui_core::settings::{self, UiSettings};
+use bacchetta::capability::DeviceRecord;
+use bacchetta::gate::{Action, Approval};
+use bacchetta_gui::{AppWindow, DeviceItem, PendingItem};
+use bacchetta_ui_core::model::{self, PendingAction};
+use bacchetta_ui_core::settings::{self, UiSettings};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 /// What `build` hands back: the wired window plus its state.
@@ -67,7 +67,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "--font" => font_override = it.next().cloned(),
             "--screenshot" => screenshot_path = it.next().cloned(),
             "--view" => view = it.next().and_then(|v| v.parse().ok()).unwrap_or(0),
-            other => eprintln!("bosun-gui: ignoring unknown arg {other}"),
+            other => eprintln!("bacchetta-gui: ignoring unknown arg {other}"),
         }
     }
     if let Some(path) = screenshot_path {
@@ -98,7 +98,7 @@ fn build(font_override: Option<&str>) -> Result<BuiltUi, Box<dyn Error>> {
         package: String::new(),
         settings: ui_settings.clone(),
     }));
-    let ui = bosun_gui::make_window(&ui_settings);
+    let ui = bacchetta_gui::make_window(&ui_settings);
     ui.set_font_candidates(ModelRc::new(VecModel::from(
         settings::FONT_CANDIDATES
             .iter()
@@ -245,10 +245,10 @@ fn wire(ui: &AppWindow, shared: Rc<RefCell<Shared>>) {
         let settings_now = shared.settings.clone();
         drop(shared);
         if let Err(e) = settings::save(&home, &settings_now) {
-            eprintln!("bosun-gui: cannot save settings: {e}");
+            eprintln!("bacchetta-gui: cannot save settings: {e}");
         }
         if let Some(ui) = weak.upgrade() {
-            bosun_gui::apply_font(&ui, &family);
+            bacchetta_gui::apply_font(&ui, &family);
             ui.set_status(format!("font: {family} (saved)").into());
         }
     });
@@ -348,6 +348,6 @@ fn screenshot(path: &str, view: i32, font_override: Option<&str>) -> Result<(), 
         bytes.extend_from_slice(&[pixel.red, pixel.green, pixel.blue]);
     }
     std::fs::write(path, bytes)?;
-    println!("bosun-gui: screenshot written to {path}");
+    println!("bacchetta-gui: screenshot written to {path}");
     Ok(())
 }

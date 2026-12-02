@@ -1,5 +1,5 @@
 //! The MDM HTTPS server: check-in, command channel, SCEP, and
-//! the enrollment-profile download. Runs as the `bosun
+//! the enrollment-profile download. Runs as the `bacchetta
 //! mdm-serve` subcommand, a separate process from the MCP stdio
 //! server; the two coordinate only through the home directory's
 //! files (inventory + MDM state), each loading fresh per
@@ -11,7 +11,7 @@
 //! certificate/key when present; otherwise, on a loopback bind,
 //! a self-signed development certificate generated under the
 //! home (key 0600); otherwise plaintext only when the operator
-//! explicitly set `BOSUN_MDM_ALLOW_PLAIN_LOOPBACK=1` AND the
+//! explicitly set `BACCHETTA_MDM_ALLOW_PLAIN_LOOPBACK=1` AND the
 //! bind is loopback. A non-loopback bind without TLS refuses to
 //! start. Development material is for the LAN/simulated gate —
 //! the real-device gate installs the real certificate.
@@ -139,7 +139,7 @@ pub fn handle(ctx: &Context, method: &str, path: &str, query: &str, body: &[u8])
         ("GET", "/health") => Response {
             status: 200,
             content_type: "application/json",
-            body: json!({"status": "ok", "service": "bosun-mdm"})
+            body: json!({"status": "ok", "service": "bacchetta-mdm"})
                 .to_string()
                 .into_bytes(),
         },
@@ -550,7 +550,7 @@ fn resolve_tls(ctx: &Context) -> Result<TlsMode, HttpError> {
         return Err(HttpError::new(
             "tls_required",
             format!(
-                "refusing to serve MDM on non-loopback {} without a TLS certificate (set BOSUN_MDM_TLS_CERT/BOSUN_MDM_TLS_KEY)",
+                "refusing to serve MDM on non-loopback {} without a TLS certificate (set BACCHETTA_MDM_TLS_CERT/BACCHETTA_MDM_TLS_KEY)",
                 config.bind
             ),
         ));
@@ -577,7 +577,7 @@ pub fn serve(ctx: Context) -> Result<(), HttpError> {
         TlsMode::Plain => "http (loopback, explicitly allowed)",
     };
     eprintln!(
-        "bosun mdm-serve: listening on {} ({mode}); check-in {}, server {}, scep {}",
+        "bacchetta mdm-serve: listening on {} ({mode}); check-in {}, server {}, scep {}",
         ctx.config.bind,
         ctx.config.checkin_url("<session>"),
         ctx.config.server_endpoint_url(),
@@ -729,7 +729,7 @@ mod tests {
 
     fn fixture() -> Fixture {
         let dir = std::env::temp_dir().join(format!(
-            "bosun-mdmhttp-test-{}-{}",
+            "bacchetta-mdmhttp-test-{}-{}",
             std::process::id(),
             crate::mdmstate::random_token().expect("rng")
         ));

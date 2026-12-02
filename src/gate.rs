@@ -217,7 +217,7 @@ pub fn decide_with_policy(
         Some(a) if policy == ApprovalPolicy::RequireVerified && !a.verified => Decision::Deny {
             code: "approval_not_verified",
             reason: format!(
-                "{} requires a channel-verified approval on this server; mint one with `bosun approve` and pass it as operator_approval.token",
+                "{} requires a channel-verified approval on this server; mint one with `bacchetta approve` and pass it as operator_approval.token",
                 action.as_str()
             ),
         },

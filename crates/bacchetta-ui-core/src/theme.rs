@@ -1,4 +1,4 @@
-//! The bosun UI theme: ONE token definition, consumed by both
+//! The bacchetta UI theme: ONE token definition, consumed by both
 //! front ends. The TUI maps these tokens onto ratatui styles; the
 //! GUI copies them into its Slint `Theme` global at startup. No
 //! front end carries its own copy of the values — the agreement

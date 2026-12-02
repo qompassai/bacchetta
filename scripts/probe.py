@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live probe of the bosun binary: modern-era discover, tools/list,
+"""Live probe of the bacchetta binary: modern-era discover, tools/list,
 the legacy-initialize refusal, and the gate's behaviour end to end.
 Fleet probe shape: every request carries params._meta with the
 2026-07-28 protocol version."""
@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-BIN = "/home/phaedrus/.GH/Qompass/bosun/target/debug/bosun"
+BIN = "/home/phaedrus/.GH/Qompass/bacchetta/target/debug/bacchetta"
 META = {
     "io.modelcontextprotocol/protocolVersion": "2026-07-28",
     "io.modelcontextprotocol/clientCapabilities": {},
@@ -23,13 +23,13 @@ def check(name, ok, detail=""):
 
 
 def main():
-    home = tempfile.mkdtemp(prefix="bosun-probe-")
+    home = tempfile.mkdtemp(prefix="bacchetta-probe-")
     proc = subprocess.Popen(
         [BIN],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        env={"PATH": "/usr/bin:/bin", "BOSUN_HOME": home},
+        env={"PATH": "/usr/bin:/bin", "BACCHETTA_HOME": home},
         text=True,
     )
     responses = {}
@@ -68,15 +68,15 @@ def main():
           result.get("supportedVersions") == ["2026-07-28"],
           str(result.get("supportedVersions")))
     server_info = result.get("_meta", {}).get("io.modelcontextprotocol/serverInfo", {})
-    check("discover serverInfo is bosun 0.1.0",
-          server_info.get("name") == "bosun" and server_info.get("version") == "0.1.0",
+    check("discover serverInfo is bacchetta 0.1.0",
+          server_info.get("name") == "bacchetta" and server_info.get("version") == "0.1.0",
           json.dumps(server_info))
 
     tools = responses.get(2, {}).get("result", {}).get("tools", [])
     check("tools/list returns 12 tools", len(tools) == 12, f"got {len(tools)}")
     names = {t.get("name") for t in tools}
     check("mdm group present",
-          {"bosun_mdm_enrollment_profile", "bosun_mdm_queue", "bosun_mdm_send_push"} <= names,
+          {"bacchetta_mdm_enrollment_profile", "bacchetta_mdm_queue", "bacchetta_mdm_send_push"} <= names,
           str(sorted(n for n in names if "mdm" in n)))
     check("every tool annotated",
           all(t.get("annotations", {}).get("readOnlyHint") is not None for t in tools))
@@ -96,15 +96,15 @@ def main():
     # dependent calls (list before/after a register) races.
     # 4. device list on the empty inventory
     send({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
-          "params": {"name": "bosun_device_list", "arguments": {}, "_meta": META}})
+          "params": {"name": "bacchetta_device_list", "arguments": {}, "_meta": META}})
     read_until({4})
     # 5. gate check without approval and without device
     send({"jsonrpc": "2.0", "id": 5, "method": "tools/call",
-          "params": {"name": "bosun_gate_check", "arguments": {"action": "package_install"}, "_meta": META}})
+          "params": {"name": "bacchetta_gate_check", "arguments": {"action": "package_install"}, "_meta": META}})
     read_until({5})
     # 6. register an android device WITH approval
     send({"jsonrpc": "2.0", "id": 6, "method": "tools/call",
-          "params": {"name": "bosun_device_register",
+          "params": {"name": "bacchetta_device_register",
                      "arguments": {"id": "flip7", "label": "Z Flip 7", "platform": "android",
                                    "transport": "100.100.21.122:5555",
                                    "operator_approval": {"approved_by": "probe"}},
@@ -128,12 +128,12 @@ def main():
 
     # 7. install WITHOUT approval on the registered device -> gate denial, no backend
     send({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
-          "params": {"name": "bosun_package_install",
+          "params": {"name": "bacchetta_package_install",
                      "arguments": {"device_id": "flip7", "package": "x.apk"}, "_meta": META}})
     read_until({7})
     # 8. list again -> total 1
     send({"jsonrpc": "2.0", "id": 8, "method": "tools/call",
-          "params": {"name": "bosun_device_list", "arguments": {}, "_meta": META}})
+          "params": {"name": "bacchetta_device_list", "arguments": {}, "_meta": META}})
     read_until({8})
     body, is_err = tool_body(7)
     check("install without approval denied by gate",
@@ -144,7 +144,7 @@ def main():
 
     # 9. register an iOS device (unenrolled by default)
     send({"jsonrpc": "2.0", "id": 9, "method": "tools/call",
-          "params": {"name": "bosun_device_register",
+          "params": {"name": "bacchetta_device_register",
                      "arguments": {"id": "probe-iphone", "label": "Probe iPhone", "platform": "ios",
                                    "transport": "UDID-PROBE",
                                    "operator_approval": {"approved_by": "probe"}},
@@ -152,24 +152,24 @@ def main():
     read_until({9})
     # 10. enrollment profile WITHOUT approval -> gate denial
     send({"jsonrpc": "2.0", "id": 10, "method": "tools/call",
-          "params": {"name": "bosun_mdm_enrollment_profile",
+          "params": {"name": "bacchetta_mdm_enrollment_profile",
                      "arguments": {"device_id": "probe-iphone", "enrollment": "enrolled_supervised"},
                      "_meta": META}})
     read_until({10})
     # 11. enrollment profile WITH approval -> session + profile
     send({"jsonrpc": "2.0", "id": 11, "method": "tools/call",
-          "params": {"name": "bosun_mdm_enrollment_profile",
+          "params": {"name": "bacchetta_mdm_enrollment_profile",
                      "arguments": {"device_id": "probe-iphone", "enrollment": "enrolled_supervised",
                                    "operator_approval": {"approved_by": "probe"}},
                      "_meta": META}})
     read_until({11})
     # 12. mdm queue readback (the session exists; no commands yet)
     send({"jsonrpc": "2.0", "id": 12, "method": "tools/call",
-          "params": {"name": "bosun_mdm_queue", "arguments": {}, "_meta": META}})
+          "params": {"name": "bacchetta_mdm_queue", "arguments": {}, "_meta": META}})
     read_until({12})
     # 13. gate_check push_wake on the unenrolled device -> capability denial
     send({"jsonrpc": "2.0", "id": 13, "method": "tools/call",
-          "params": {"name": "bosun_gate_check",
+          "params": {"name": "bacchetta_gate_check",
                      "arguments": {"action": "push_wake", "device_id": "probe-iphone",
                                    "operator_approval": {"approved_by": "probe"}},
                      "_meta": META}})

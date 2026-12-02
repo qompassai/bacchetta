@@ -1,9 +1,9 @@
-//! Rendering. Every colour comes from `bosun_ui_core::theme` —
+//! Rendering. Every colour comes from `bacchetta_ui_core::theme` —
 //! this module holds no colour literals of its own. The mapping
 //! functions are the TUI's effective tokens; the theme-agreement
 //! test reads them back and compares against the canonical set.
 
-use bosun_ui_core::theme::{Rgb, TOKENS};
+use bacchetta_ui_core::theme::{Rgb, TOKENS};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -13,10 +13,10 @@ use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wra
 use crate::app::{App, Editing, QueryState, View};
 
 /// The TUI's effective theme tokens, mapped from the canonical
-/// definition in bosun-ui-core. Read back by the theme-agreement
+/// definition in bacchetta-ui-core. Read back by the theme-agreement
 /// test; the render path goes through the colour mappers below.
 #[allow(dead_code)]
-pub fn effective_tokens() -> bosun_ui_core::theme::Tokens {
+pub fn effective_tokens() -> bacchetta_ui_core::theme::Tokens {
     TOKENS
 }
 
@@ -74,7 +74,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
 
 fn draw_header(frame: &mut Frame, app: &App, area: Rect) {
     let mut spans = vec![Span::styled(
-        " BOSUN ",
+        " BACCHETTA ",
         Style::default()
             .fg(bg_color())
             .bg(fg_color())
@@ -91,7 +91,7 @@ fn draw_header(frame: &mut Frame, app: &App, area: Rect) {
         spans.push(Span::styled(label, style));
         spans.push(Span::raw(" "));
     }
-    let block = bordered("bosun-tui");
+    let block = bordered("bacchetta-tui");
     let inner = block.inner(area);
     frame.render_widget(block, area);
     frame.render_widget(Paragraph::new(Line::from(spans)).style(base()), inner);
@@ -332,7 +332,7 @@ fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bosun_ui_core::theme::agreement_errors;
+    use bacchetta_ui_core::theme::agreement_errors;
 
     #[test]
     fn tui_effective_tokens_agree_with_the_canonical_set() {

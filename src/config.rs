@@ -1,7 +1,7 @@
 //! Stage 1 configuration: the MDM server's environment contract.
 //!
 //! Everything the check-in server, the enrollment profile, and
-//! the APNs client need arrives through `BOSUN_MDM_*` variables,
+//! the APNs client need arrives through `BACCHETTA_MDM_*` variables,
 //! resolved once into this struct. Resolution is strict where a
 //! wrong value would be dangerous (the public URL must be HTTPS;
 //! the bind address must parse) and explicit everywhere else:
@@ -36,7 +36,7 @@ impl ConfigError {
 
 #[derive(Clone, Debug)]
 pub struct MdmConfig {
-    /// The bosun home (holds inventory, MDM state, CA, keys).
+    /// The bacchetta home (holds inventory, MDM state, CA, keys).
     pub home: PathBuf,
     /// Public base URL devices use, e.g. `https://mdm.example:8443`.
     pub server_url: String,
@@ -72,45 +72,48 @@ fn env_string(name: &str) -> Option<String> {
 
 impl MdmConfig {
     /// Resolve from the environment. `home` is the already
-    /// resolved bosun home (the inventory's directory).
+    /// resolved bacchetta home (the inventory's directory).
     pub fn from_env(home: &Path) -> Result<MdmConfig, ConfigError> {
-        let server_url = env_string("BOSUN_MDM_SERVER_URL")
+        let server_url = env_string("BACCHETTA_MDM_SERVER_URL")
             .unwrap_or_else(|| "https://127.0.0.1:8443".to_string());
         if !server_url.starts_with("https://") || server_url.contains(char::is_whitespace) {
             return Err(ConfigError::new(
                 "config_invalid",
-                format!("BOSUN_MDM_SERVER_URL must be an https:// base URL, got {server_url:?}"),
+                format!(
+                    "BACCHETTA_MDM_SERVER_URL must be an https:// base URL, got {server_url:?}"
+                ),
             ));
         }
         let server_url = server_url.trim_end_matches('/').to_string();
-        let bind_raw = env_string("BOSUN_MDM_BIND").unwrap_or_else(|| "127.0.0.1:8443".to_string());
+        let bind_raw =
+            env_string("BACCHETTA_MDM_BIND").unwrap_or_else(|| "127.0.0.1:8443".to_string());
         let bind: SocketAddr = bind_raw.parse().map_err(|e| {
             ConfigError::new(
                 "config_invalid",
-                format!("BOSUN_MDM_BIND {bind_raw:?} is not a socket address: {e}"),
+                format!("BACCHETTA_MDM_BIND {bind_raw:?} is not a socket address: {e}"),
             )
         })?;
-        let topic = env_string("BOSUN_MDM_TOPIC");
+        let topic = env_string("BACCHETTA_MDM_TOPIC");
         if let Some(topic) = &topic
             && (!topic.starts_with("com.apple.mgmt.") || topic.len() > 128)
         {
             return Err(ConfigError::new(
                 "config_invalid",
-                format!("BOSUN_MDM_TOPIC {topic:?} is not shaped like an MDM topic"),
+                format!("BACCHETTA_MDM_TOPIC {topic:?} is not shaped like an MDM topic"),
             ));
         }
         let approval_key_file =
-            env_path("BOSUN_APPROVAL_KEY_FILE").unwrap_or_else(|| home.join("approval.key"));
+            env_path("BACCHETTA_APPROVAL_KEY_FILE").unwrap_or_else(|| home.join("approval.key"));
         Ok(MdmConfig {
             home: home.to_path_buf(),
             server_url,
             bind,
-            tls_cert: env_path("BOSUN_MDM_TLS_CERT"),
-            tls_key: env_path("BOSUN_MDM_TLS_KEY"),
-            allow_plain_loopback: env_string("BOSUN_MDM_ALLOW_PLAIN_LOOPBACK")
+            tls_cert: env_path("BACCHETTA_MDM_TLS_CERT"),
+            tls_key: env_path("BACCHETTA_MDM_TLS_KEY"),
+            allow_plain_loopback: env_string("BACCHETTA_MDM_ALLOW_PLAIN_LOOPBACK")
                 .is_some_and(|v| v == "1"),
-            push_cert: env_path("BOSUN_MDM_PUSH_CERT"),
-            push_key: env_path("BOSUN_MDM_PUSH_KEY"),
+            push_cert: env_path("BACCHETTA_MDM_PUSH_CERT"),
+            push_key: env_path("BACCHETTA_MDM_PUSH_KEY"),
             topic,
             approval_key_file,
         })
@@ -168,7 +171,7 @@ mod tests {
 
     #[test]
     fn test_config_shapes_urls_and_placeholder_topic() {
-        let home = PathBuf::from("/tmp/bosun-config-test");
+        let home = PathBuf::from("/tmp/bacchetta-config-test");
         let bind: SocketAddr = "127.0.0.1:18443".parse().expect("addr");
         let config = MdmConfig::for_test(&home, bind);
         assert_eq!(config.profile_topic(), PLACEHOLDER_TOPIC);

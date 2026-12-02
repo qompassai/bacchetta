@@ -1,6 +1,6 @@
-# Bosun
+# Bacchetta
 
-mcp-name: ai.qompass/bosun
+mcp-name: ai.qompass/bacchetta
 Qompass AI's remote device provisioning MCP server — the boatswain
 for the household fleet: one surface that inventories devices,
 collects their diagnostics, and (only ever through an
@@ -9,7 +9,7 @@ them, across **Android, Windows, and iOS**. iOS is served by a real
 MDM — check-in endpoint, command queue, SCEP device identity, APNs
 push — not a companion subset.
 
-Bosun is an MCP-over-stdio server on rmcp, speaking the MCP modern
+Bacchetta is an MCP-over-stdio server on rmcp, speaking the MCP modern
 era only (**2026-07-28**). Sessions open with `server/discover`;
 a legacy `initialize` is refused at the stdio front door with the
 typed `-32022` unsupported-version error. See `STAGE1.md` for the
@@ -24,12 +24,12 @@ role-shaped groups (the trigger-scoped loading groupings):
 
 | Group | Tools | Access |
 | --- | --- | --- |
-| inventory | `bosun_device_list`, `bosun_device_get`, `bosun_device_register` | reads ungated; register gated |
-| diagnostics | `bosun_device_diagnostics`, `bosun_package_list` | read-only, ungated |
-| packages | `bosun_package_install`, `bosun_package_update` | gated mutations |
-| power | `bosun_device_reboot` | gated mutation |
-| mdm | `bosun_mdm_enrollment_profile`, `bosun_mdm_queue`, `bosun_mdm_send_push` | profile + push gated; queue read ungated |
-| gate | `bosun_gate_check` | read-only verdict |
+| inventory | `bacchetta_device_list`, `bacchetta_device_get`, `bacchetta_device_register` | reads ungated; register gated |
+| diagnostics | `bacchetta_device_diagnostics`, `bacchetta_package_list` | read-only, ungated |
+| packages | `bacchetta_package_install`, `bacchetta_package_update` | gated mutations |
+| power | `bacchetta_device_reboot` | gated mutation |
+| mdm | `bacchetta_mdm_enrollment_profile`, `bacchetta_mdm_queue`, `bacchetta_mdm_send_push` | profile + push gated; queue read ungated |
+| gate | `bacchetta_gate_check` | read-only verdict |
 
 Every tool is annotated from birth; every input schema is an
 object with an explicit `properties` key. No `outputSchema` is
@@ -52,14 +52,14 @@ pattern. A mutation is allowed only when:
 
 Denials are typed (`capability_not_declared`,
 `operator_approval_required`, `device_not_found`, …) and return
-before the store or any backend is touched. `bosun_gate_check`
+before the store or any backend is touched. `bacchetta_gate_check`
 exposes the same verdict without performing the action.
 
 Stage 0's approval was a presented object. Stage 1 lands the
 verified approval channel without changing the decision
 structure: when the server holds an approval key
-(`$BOSUN_HOME/approval.key`, 0600), an approval counts only with
-a token minted by `bosun approve` — HMAC-bound to the action,
+(`$BACCHETTA_HOME/approval.key`, 0600), an approval counts only with
+a token minted by `bacchetta approve` — HMAC-bound to the action,
 the device, the approver, and a ≤ 1 hour expiry — passed as
 `operator_approval.token` and verified by the server before the
 gate runs. Keyless deployments keep the presented semantics.
@@ -91,7 +91,7 @@ and are served inside the device record itself:
   status.
 - **iOS**: the MDM is live server-side (Stage 1). Commands
   enqueue in the persisted MDM state and report `queued` with
-  their command UUID; `bosun mdm-serve` runs the HTTPS check-in
+  their command UUID; `bacchetta mdm-serve` runs the HTTPS check-in
   (`Authenticate`/`TokenUpdate`/`CheckOut`) and command channel
   that deliver them and record device responses against the
   queue records; APNs wake-ups go through a bounded
@@ -103,37 +103,37 @@ and are served inside the device record itself:
 
 ## Configuration
 
-- `BOSUN_HOME`: directory holding `inventory.json`
-  (default `~/.local/share/bosun`). The inventory is one bounded
+- `BACCHETTA_HOME`: directory holding `inventory.json`
+  (default `~/.local/share/bacchetta`). The inventory is one bounded
   JSON file (256 KiB, 256 devices), rewritten atomically. The
   MDM state (`mdm_state.json`), the approval key, the local CA,
   and generated profiles live alongside it.
-- `BOSUN_MDM_*`: the MDM server's contract — `SERVER_URL`
+- `BACCHETTA_MDM_*`: the MDM server's contract — `SERVER_URL`
   (public https base), `BIND`, `TLS_CERT`/`TLS_KEY`,
   `PUSH_CERT`/`PUSH_KEY`, `TOPIC` (override; otherwise read
   from the push certificate), `ALLOW_PLAIN_LOOPBACK` (dev/test
-  only). Subcommands: `bosun mdm-serve`, `bosun ca-init`,
-  `bosun approve`. Full detail in `STAGE1.md`.
+  only). Subcommands: `bacchetta mdm-serve`, `bacchetta ca-init`,
+  `bacchetta approve`. Full detail in `STAGE1.md`.
 
 ## Front ends
 
 Two operator front ends over the same server state, sharing one
-theme and one settings file via `crates/bosun-ui-core`:
+theme and one settings file via `crates/bacchetta-ui-core`:
 
-- **`bosun-tui`** (`crates/bosun-tui`): ratatui terminal UI —
+- **`bacchetta-tui`** (`crates/bacchetta-tui`): ratatui terminal UI —
   inventory, read-only diagnostics, and the pending-approvals
   queue. A terminal renders with the terminal's font; the
   crate's README ships the configuration for the estate
   default, Daddy Time Mono Nerd Font.
-- **`bosun-gui`** (`crates/bosun-gui`): Slint 1.19.1 window with
+- **`bacchetta-gui`** (`crates/bacchetta-gui`): Slint 1.19.1 window with
   the same surfaces plus Settings, where the font switcher is
   real: Daddy Time Mono Nerd Font by default, seven verified
   Nerd Font families, the choice persisted to `ui-settings.json`
-  in the bosun home.
+  in the bacchetta home.
 
 Theme (Owner commission 2026-11-28): icy electric blue `#6EE7FF`
 on dark blue-charcoal `#0A0E14` (WCAG contrast 13.39:1), defined
-once in `bosun-ui-core::theme` and consumed by both front ends;
+once in `bacchetta-ui-core::theme` and consumed by both front ends;
 agreement tests pin the tokens and read each front end's
 effective colours back. Neither front end executes a mutation:
 both compose pending actions and show the gate's verdict from

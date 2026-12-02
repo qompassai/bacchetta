@@ -1,4 +1,4 @@
-//! bosun-tui — terminal front end for the bosun provisioning
+//! bacchetta-tui — terminal front end for the bacchetta provisioning
 //! server. Three surfaces over the server's own state: device
 //! inventory, read-only diagnostics, and the pending-approvals
 //! queue whose verdicts come from the server's gate. The TUI
@@ -6,8 +6,8 @@
 //! here, never run from here.
 //!
 //! Usage:
-//! - `bosun-tui` — interactive TUI over `$BOSUN_HOME`'s inventory.
-//! - `bosun-tui capture-text <path>` — render the fixture fleet's
+//! - `bacchetta-tui` — interactive TUI over `$BACCHETTA_HOME`'s inventory.
+//! - `bacchetta-tui capture-text <path>` — render the fixture fleet's
 //!   surfaces to a text file (captures/tests; no terminal needed).
 //!
 //! Fonts: a terminal renders with the terminal's font — the TUI
@@ -34,10 +34,10 @@ fn main() -> std::io::Result<()> {
         let path = args
             .get(1)
             .map(String::as_str)
-            .unwrap_or("bosun-tui-capture.txt");
+            .unwrap_or("bacchetta-tui-capture.txt");
         return capture_text(path).map_err(|e| std::io::Error::other(e.to_string()));
     }
-    let home = bosun_ui_core::model::home_dir().map_err(std::io::Error::other)?;
+    let home = bacchetta_ui_core::model::home_dir().map_err(std::io::Error::other)?;
     run(App::load(home))
 }
 
@@ -81,7 +81,7 @@ fn capture_text(path: &str) -> Result<(), Box<dyn std::error::Error>> {
     out.push_str("\n===== APPROVALS (approver presented) =====\n");
     out.push_str(&buffer_text(terminal.backend()));
     std::fs::write(path, out)?;
-    println!("bosun-tui: capture written to {path}");
+    println!("bacchetta-tui: capture written to {path}");
     Ok(())
 }
 

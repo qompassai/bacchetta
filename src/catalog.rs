@@ -65,7 +65,7 @@ fn approval_prop() -> Value {
         "properties": {
             "approved_by": {"type": "string"},
             "note": {"type": "string"},
-            "token": {"type": "string", "description": "Approval-channel token from `bosun approve`; required on servers holding an approval key."},
+            "token": {"type": "string", "description": "Approval-channel token from `bacchetta approve`; required on servers holding an approval key."},
         },
         "required": ["approved_by"],
         "additionalProperties": false,
@@ -96,7 +96,7 @@ const APPROVAL: &str = "operator_approval";
 pub fn specs() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
-            name: "bosun_device_list",
+            name: "bacchetta_device_list",
             group: "inventory",
             description: "List inventoried devices with platform, enrollment, and declared capabilities. Bounded by `limit` (default 50, max 256); the total count is computed by the server.",
             input: obj_schema(
@@ -110,7 +110,7 @@ pub fn specs() -> Vec<ToolSpec> {
             kind: Kind::Read,
         },
         ToolSpec {
-            name: "bosun_device_get",
+            name: "bacchetta_device_get",
             group: "inventory",
             description: "Fetch one device's record, including the capabilities the gate will enforce for it.",
             input: obj_schema(&[device_id()], &["device_id"]),
@@ -118,7 +118,7 @@ pub fn specs() -> Vec<ToolSpec> {
             kind: Kind::Read,
         },
         ToolSpec {
-            name: "bosun_device_register",
+            name: "bacchetta_device_register",
             group: "inventory",
             description: "Register a device in the inventory. A mutation: requires operator approval. iOS devices register with an enrollment state; supervision is what later unlocks application management.",
             input: obj_schema(
@@ -142,7 +142,7 @@ pub fn specs() -> Vec<ToolSpec> {
             kind: Kind::Mutation(Action::RegisterDevice),
         },
         ToolSpec {
-            name: "bosun_device_diagnostics",
+            name: "bacchetta_device_diagnostics",
             group: "diagnostics",
             description: "Collect a device's diagnostics bundle (platform facts the provisioning flow asks first: battery, storage, build/OS). Read-only and ungated; refused for devices that do not declare the diagnostics capability.",
             input: obj_schema(&[device_id()], &["device_id"]),
@@ -150,7 +150,7 @@ pub fn specs() -> Vec<ToolSpec> {
             kind: Kind::Read,
         },
         ToolSpec {
-            name: "bosun_package_list",
+            name: "bacchetta_package_list",
             group: "diagnostics",
             description: "List packages/applications on a device (Android: pm list; Windows: winget list; iOS: the MDM installed-application query). Read-only and ungated.",
             input: obj_schema(&[device_id()], &["device_id"]),
@@ -158,7 +158,7 @@ pub fn specs() -> Vec<ToolSpec> {
             kind: Kind::Read,
         },
         ToolSpec {
-            name: "bosun_package_install",
+            name: "bacchetta_package_install",
             group: "packages",
             description: "Install a package on a device. A mutation: requires operator approval and the device's package_install capability. Android takes an APK path on the server host; Windows a winget id; iOS a managed-app identifier (queued via MDM).",
             input: obj_schema(
@@ -173,7 +173,7 @@ pub fn specs() -> Vec<ToolSpec> {
             kind: Kind::Mutation(Action::PackageInstall),
         },
         ToolSpec {
-            name: "bosun_package_update",
+            name: "bacchetta_package_update",
             group: "packages",
             description: "Update packages on a device. A mutation: requires operator approval and the package_update capability. Omit `package` on Windows to upgrade all (winget upgrade --all); Android and iOS name one package.",
             input: obj_schema(
@@ -188,7 +188,7 @@ pub fn specs() -> Vec<ToolSpec> {
             kind: Kind::Mutation(Action::PackageUpdate),
         },
         ToolSpec {
-            name: "bosun_device_reboot",
+            name: "bacchetta_device_reboot",
             group: "power",
             description: "Reboot a device. A mutation: requires operator approval and the reboot capability (Android and Windows; iOS does not declare it at Stage 0).",
             input: obj_schema(
@@ -199,7 +199,7 @@ pub fn specs() -> Vec<ToolSpec> {
             kind: Kind::Mutation(Action::Reboot),
         },
         ToolSpec {
-            name: "bosun_mdm_enrollment_profile",
+            name: "bacchetta_mdm_enrollment_profile",
             group: "mdm",
             description: "Generate the .mobileconfig enrollment profile for an inventoried iOS device and open its one-shot enrollment session. A mutation: requires operator approval. The profile carries the server URL, the push topic (placeholder until the real certificate lands), and the SCEP endpoint; the device's first check-in spends the session.",
             input: obj_schema(
@@ -217,7 +217,7 @@ pub fn specs() -> Vec<ToolSpec> {
             kind: Kind::Mutation(Action::EnrollDevice),
         },
         ToolSpec {
-            name: "bosun_mdm_queue",
+            name: "bacchetta_mdm_queue",
             group: "mdm",
             description: "Read the MDM state: enrolled devices (push-credential presence only, never values) and command records with their states and recorded responses. Read-only and ungated.",
             input: obj_schema(&[device_id()], &[]),
@@ -225,7 +225,7 @@ pub fn specs() -> Vec<ToolSpec> {
             kind: Kind::Read,
         },
         ToolSpec {
-            name: "bosun_mdm_send_push",
+            name: "bacchetta_mdm_send_push",
             group: "mdm",
             description: "Send an APNs wake-up push to an enrolled iOS device so it checks in and picks up queued commands. A mutation: requires operator approval and the diagnostics capability. Refuses typed errors when the device has not stored push credentials or no push certificate is configured.",
             input: obj_schema(
@@ -236,7 +236,7 @@ pub fn specs() -> Vec<ToolSpec> {
             kind: Kind::Mutation(Action::PushWake),
         },
         ToolSpec {
-            name: "bosun_gate_check",
+            name: "bacchetta_gate_check",
             group: "gate",
             description: "Ask the mutation gate for its verdict on an action (and optionally a device and approval) without performing it. Read-only; the answer is the same decision a real call would meet.",
             input: obj_schema(
@@ -284,7 +284,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), 12);
-        assert!(names.iter().all(|n| n.starts_with("bosun_")));
+        assert!(names.iter().all(|n| n.starts_with("bacchetta_")));
     }
 
     #[test]

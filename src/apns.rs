@@ -12,14 +12,14 @@
 //! OpenSSL's, the same stack that will verify the cert at install
 //! time. The transport sits behind a trait so tests inject a
 //! mock; the simulated-device gate uses the file-logging mock
-//! selected by `BOSUN_MDM_PUSH_TRANSPORT=mock`. No code path in
+//! selected by `BACCHETTA_MDM_PUSH_TRANSPORT=mock`. No code path in
 //! this stage places a real APNs call: without a push
 //! certificate configured, the server refuses before any
 //! transport runs.
 //!
 //! The topic (`com.apple.mgmt.External.<UUID>`) is read from the
 //! certificate's subject UID via openssl, unless config pins
-//! `BOSUN_MDM_TOPIC`.
+//! `BACCHETTA_MDM_TOPIC`.
 
 use std::future::Future;
 use std::path::PathBuf;
@@ -163,7 +163,7 @@ pub async fn read_topic(config: &ApnsConfig) -> Result<String, PushError> {
         PushError::new(
             "push_topic_not_found",
             format!(
-                "no com.apple.mgmt.* UID in the push certificate subject ({subject}); set BOSUN_MDM_TOPIC to pin it"
+                "no com.apple.mgmt.* UID in the push certificate subject ({subject}); set BACCHETTA_MDM_TOPIC to pin it"
             ),
         )
     })
@@ -286,8 +286,8 @@ impl PushTransport for CurlTransport {
 // ---------------------------------------------------------------------------
 
 /// A mock that records each push as a JSON line in a log file and
-/// answers 200. Selected by `BOSUN_MDM_PUSH_TRANSPORT=mock`; the
-/// log lands at `$BOSUN_HOME/mock_push_log.jsonl`.
+/// answers 200. Selected by `BACCHETTA_MDM_PUSH_TRANSPORT=mock`; the
+/// log lands at `$BACCHETTA_HOME/mock_push_log.jsonl`.
 pub struct MockTransport {
     pub log_path: Option<PathBuf>,
 }
@@ -359,7 +359,7 @@ impl PushTransport for PushTransportKind {
 /// Choose the transport for a deployment: the mock only when the
 /// operator explicitly asks for it in the environment.
 pub fn transport_from_env(home: &std::path::Path) -> PushTransportKind {
-    if std::env::var("BOSUN_MDM_PUSH_TRANSPORT").as_deref() == Ok("mock") {
+    if std::env::var("BACCHETTA_MDM_PUSH_TRANSPORT").as_deref() == Ok("mock") {
         PushTransportKind::Mock(MockTransport {
             log_path: Some(home.join("mock_push_log.jsonl")),
         })
@@ -477,7 +477,7 @@ mod tests {
 
     #[tokio::test]
     async fn mock_transport_records_and_answers() {
-        let dir = std::env::temp_dir().join(format!("bosun-apns-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bacchetta-apns-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("mkdir");
         let log = dir.join("push.jsonl");
         let mock = MockTransport {

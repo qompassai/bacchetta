@@ -1,4 +1,4 @@
-//! bosun — library root. The binary (`main.rs`) is a thin shell
+//! bacchetta — library root. The binary (`main.rs`) is a thin shell
 //! over this crate: it dispatches the subcommands (`mdm-serve`,
 //! `ca-init`, `approve`) and otherwise runs the MCP stdio server.
 //! The split exists so the Stage 1 simulated-device gate can link

@@ -8,9 +8,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use bosun::capability::{DeviceRecord, Enrollment, Platform};
-use bosun::gate::{Action, Approval};
-use bosun_ui_core::model::{self, PendingAction};
+use bacchetta::capability::{DeviceRecord, Enrollment, Platform};
+use bacchetta::gate::{Action, Approval};
+use bacchetta_ui_core::model::{self, PendingAction};
 
 /// The three surfaces, mirroring the GUI's.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

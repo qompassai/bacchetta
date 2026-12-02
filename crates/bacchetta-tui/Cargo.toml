@@ -1,13 +1,13 @@
 [package]
-name = "bosun-tui"
+name = "bacchetta-tui"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-description = "Terminal front end for the bosun provisioning server: device inventory, read-only diagnostics, and the pending-approvals surface, in the bosun theme."
+description = "Terminal front end for the bacchetta provisioning server: device inventory, read-only diagnostics, and the pending-approvals surface, in the bacchetta theme."
 
 [dependencies]
-bosun = { path = "../.." }
-bosun-ui-core = { path = "../bosun-ui-core" }
+bacchetta = { path = "../.." }
+bacchetta-ui-core = { path = "../bacchetta-ui-core" }
 crossterm = "0.29"
 # ratatui 0.30, not 0.29: 0.29 pins unicode-width =0.2.0 exactly,
 # which cannot resolve in one workspace with slint-build 1.19.1

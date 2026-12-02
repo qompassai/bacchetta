@@ -7,8 +7,8 @@
 //! an approval the server *verifies* rather than trusts:
 //!
 //! - The operator holds a shared key in a 0600 file outside the
-//!   repo (`$BOSUN_HOME/approval.key`, or `BOSUN_APPROVAL_KEY_FILE`).
-//! - `bosun approve --action … --device … --by …` mints a
+//!   repo (`$BACCHETTA_HOME/approval.key`, or `BACCHETTA_APPROVAL_KEY_FILE`).
+//! - `bacchetta approve --action … --device … --by …` mints a
 //!   short-lived token: `v1.<expires_unix>.<base64url(mac)>`,
 //!   where the MAC is HMAC-SHA256 over a canonical string binding
 //!   the action, the target device, the approver's name, and the
@@ -341,7 +341,7 @@ impl ApprovalKey {
 
 fn canonical(action: &str, device_id: Option<&str>, approved_by: &str, expires: u64) -> String {
     format!(
-        "bosun-approval-v1\n{action}\n{}\n{approved_by}\n{expires}",
+        "bacchetta-approval-v1\n{action}\n{}\n{approved_by}\n{expires}",
         device_id.unwrap_or("-")
     )
 }

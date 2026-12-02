@@ -2,7 +2,7 @@
 //!
 //! Dispatch contract:
 //!
-//! 1. `bosun_gate_check` answers the gate's verdict directly —
+//! 1. `bacchetta_gate_check` answers the gate's verdict directly —
 //!    it IS the gate, exposed so the gate is demonstrable without
 //!    attempting a mutation (the meister pattern).
 //! 2. Read tools resolve the device, check the declared
@@ -143,16 +143,16 @@ impl MdmRuntime {
 }
 
 /// The server state: the inventory plus one backend per platform.
-pub struct BosunServer {
+pub struct BacchettaServer {
     store: Arc<Mutex<Store>>,
     backends: Arc<Backends>,
     mdm: MdmRuntime,
 }
 
-impl BosunServer {
-    pub fn new(store: Store) -> BosunServer {
+impl BacchettaServer {
+    pub fn new(store: Store) -> BacchettaServer {
         let home = store.home_dir();
-        BosunServer {
+        BacchettaServer {
             store: Arc::new(Mutex::new(store)),
             backends: Arc::new(Backends::new(home.clone())),
             mdm: MdmRuntime::new(home),
@@ -216,7 +216,7 @@ impl BosunServer {
 
     async fn read_tool(&self, name: &str, args: &Value) -> CallToolResult {
         match name {
-            "bosun_device_list" => {
+            "bacchetta_device_list" => {
                 let limit =
                     args.get("limit")
                         .and_then(Value::as_u64)
@@ -230,7 +230,7 @@ impl BosunServer {
                     false,
                 )
             }
-            "bosun_device_get" => {
+            "bacchetta_device_get" => {
                 let Some(id) = str_arg(args, "device_id") else {
                     return typed_error("invalid_argument", "device_get requires `device_id`");
                 };
@@ -242,7 +242,7 @@ impl BosunServer {
                     ),
                 }
             }
-            "bosun_mdm_queue" => {
+            "bacchetta_mdm_queue" => {
                 let state = match MdmState::load(&self.mdm.home) {
                     Ok(s) => s,
                     Err(e) => return typed_error(e.code, &e.message),
@@ -278,8 +278,8 @@ impl BosunServer {
                     .collect();
                 text_result(&json!({"devices": devices, "commands": commands}), false)
             }
-            "bosun_device_diagnostics" | "bosun_package_list" => {
-                let capability = if name == "bosun_device_diagnostics" {
+            "bacchetta_device_diagnostics" | "bacchetta_package_list" => {
+                let capability = if name == "bacchetta_device_diagnostics" {
                     Capability::Diagnostics
                 } else {
                     Capability::PackageList
@@ -301,7 +301,7 @@ impl BosunServer {
                         ),
                     );
                 }
-                let outcome = if name == "bosun_device_diagnostics" {
+                let outcome = if name == "bacchetta_device_diagnostics" {
                     self.backends.diagnostics(&device).await
                 } else {
                     self.backends.package_list(&device).await
@@ -477,7 +477,7 @@ impl BosunServer {
         let Some(apns_config) = ApnsConfig::from_config(&self.mdm.config) else {
             return typed_error(
                 "push_not_configured",
-                "BOSUN_MDM_PUSH_CERT and BOSUN_MDM_PUSH_KEY are not configured on this server",
+                "BACCHETTA_MDM_PUSH_CERT and BACCHETTA_MDM_PUSH_KEY are not configured on this server",
             );
         };
         let request = PushRequest {
@@ -603,10 +603,10 @@ impl BosunServer {
     }
 }
 
-impl ServerHandler for BosunServer {
+impl ServerHandler for BacchettaServer {
     fn get_info(&self) -> InitializeResult {
         let mut server_info = Implementation::default();
-        server_info.name = "bosun".to_string();
+        server_info.name = "bacchetta".to_string();
         server_info.version = env!("CARGO_PKG_VERSION").to_string();
         let mut info = InitializeResult::default();
         info.protocol_version = ProtocolVersion::V_2026_07_28;
@@ -651,7 +651,7 @@ mod tests {
         static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dir =
-            std::env::temp_dir().join(format!("bosun-server-test-{}-{n}", std::process::id()));
+            std::env::temp_dir().join(format!("bacchetta-server-test-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut store = Store::load(dir.join("inventory.json")).expect("fresh store");
         for d in devices {
@@ -660,13 +660,13 @@ mod tests {
         (dir, store)
     }
 
-    fn server_with(devices: &[DeviceRecord]) -> BosunServer {
-        BosunServer::new(server_dir(devices).1)
+    fn server_with(devices: &[DeviceRecord]) -> BacchettaServer {
+        BacchettaServer::new(server_dir(devices).1)
     }
 
-    fn server_with_home(devices: &[DeviceRecord]) -> (BosunServer, std::path::PathBuf) {
+    fn server_with_home(devices: &[DeviceRecord]) -> (BacchettaServer, std::path::PathBuf) {
         let (dir, store) = server_dir(devices);
-        (BosunServer::new(store), dir)
+        (BacchettaServer::new(store), dir)
     }
 
     fn result_json(result: &CallToolResult) -> Value {
@@ -699,7 +699,7 @@ mod tests {
     #[tokio::test]
     async fn unknown_tool_is_an_error_result() {
         let server = server_with(&[]);
-        let result = server.call_tool("bosun_nope", &json!({})).await;
+        let result = server.call_tool("bacchetta_nope", &json!({})).await;
         assert!(result.is_error.unwrap_or(false));
         assert_eq!(result_json(&result)["error"], "unknown tool");
     }
@@ -709,7 +709,7 @@ mod tests {
         let server = server_with(&[android()]);
         let denied = server
             .call_tool(
-                "bosun_gate_check",
+                "bacchetta_gate_check",
                 &json!({"action": "package_install", "device_id": "pixel-test"}),
             )
             .await;
@@ -717,7 +717,7 @@ mod tests {
         assert_eq!(result_json(&denied)["code"], "operator_approval_required");
         let allowed = server
             .call_tool(
-                "bosun_gate_check",
+                "bacchetta_gate_check",
                 &json!({"action": "package_install", "device_id": "pixel-test",
                         "operator_approval": {"approved_by": "op"}}),
             )
@@ -734,7 +734,7 @@ mod tests {
         let server = server_with(&[android()]);
         let result = server
             .call_tool(
-                "bosun_package_install",
+                "bacchetta_package_install",
                 &json!({"device_id": "pixel-test", "package": "x.apk"}),
             )
             .await;
@@ -750,7 +750,7 @@ mod tests {
         let server = server_with(&[ios_unsupervised()]);
         let result = server
             .call_tool(
-                "bosun_package_install",
+                "bacchetta_package_install",
                 &json!({"device_id": "iphone-test", "package": "12345",
                         "operator_approval": {"approved_by": "op"}}),
             )
@@ -769,7 +769,7 @@ mod tests {
         let server = server_with(&[ios_unsupervised()]);
         let result = server
             .call_tool(
-                "bosun_device_diagnostics",
+                "bacchetta_device_diagnostics",
                 &json!({"device_id": "iphone-test"}),
             )
             .await;
@@ -779,11 +779,11 @@ mod tests {
         assert!(
             body["command_uuid"]
                 .as_str()
-                .is_some_and(|u| u.starts_with("bosun-cmd-"))
+                .is_some_and(|u| u.starts_with("bacchetta-cmd-"))
         );
         // And the record is readable through the queue tool.
         let queue = server
-            .call_tool("bosun_mdm_queue", &json!({"device_id": "iphone-test"}))
+            .call_tool("bacchetta_mdm_queue", &json!({"device_id": "iphone-test"}))
             .await;
         let queue = result_json(&queue);
         assert_eq!(queue["commands"].as_array().map(Vec::len), Some(1));
@@ -797,7 +797,7 @@ mod tests {
         // Without approval the gate refuses before any session.
         let denied = server
             .call_tool(
-                "bosun_mdm_enrollment_profile",
+                "bacchetta_mdm_enrollment_profile",
                 &json!({"device_id": "iphone-test", "enrollment": "enrolled_supervised"}),
             )
             .await;
@@ -807,7 +807,7 @@ mod tests {
         );
         let ok = server
             .call_tool(
-                "bosun_mdm_enrollment_profile",
+                "bacchetta_mdm_enrollment_profile",
                 &json!({"device_id": "iphone-test", "enrollment": "enrolled_supervised",
                         "operator_approval": {"approved_by": "op"}}),
             )
@@ -839,7 +839,7 @@ mod tests {
         // runtime loads it at startup).
         let (home, store) = server_dir(&[android()]);
         ApprovalKey::create(&home.join("approval.key")).expect("create key");
-        let server = BosunServer::new(store);
+        let server = BacchettaServer::new(store);
         let key = ApprovalKey::load(&home.join("approval.key"))
             .expect("load")
             .expect("key exists");
@@ -848,7 +848,7 @@ mod tests {
             crate::approval::mint(&key, "package_install", Some("pixel-test"), "op", now + 300);
         let presented = server
             .call_tool(
-                "bosun_gate_check",
+                "bacchetta_gate_check",
                 &json!({"action": "package_install", "device_id": "pixel-test",
                         "operator_approval": {"approved_by": "op"}}),
             )
@@ -856,7 +856,7 @@ mod tests {
         assert_eq!(result_json(&presented)["code"], "approval_not_verified");
         let verified = server
             .call_tool(
-                "bosun_gate_check",
+                "bacchetta_gate_check",
                 &json!({"action": "package_install", "device_id": "pixel-test",
                         "operator_approval": {"approved_by": "op", "token": token}}),
             )
@@ -868,7 +868,7 @@ mod tests {
         // does not verify.
         let replayed = server
             .call_tool(
-                "bosun_gate_check",
+                "bacchetta_gate_check",
                 &json!({"action": "package_install", "device_id": "pixel-test",
                         "operator_approval": {"approved_by": "eve", "token": token}}),
             )
@@ -879,12 +879,12 @@ mod tests {
     #[tokio::test]
     async fn device_list_counts_from_the_store() {
         let server = server_with(&[android(), ios_unsupervised()]);
-        let result = server.call_tool("bosun_device_list", &json!({})).await;
+        let result = server.call_tool("bacchetta_device_list", &json!({})).await;
         let body = result_json(&result);
         assert_eq!(body["total"], 2);
         assert_eq!(body["returned"], 2);
         let capped = server
-            .call_tool("bosun_device_list", &json!({"limit": 1}))
+            .call_tool("bacchetta_device_list", &json!({"limit": 1}))
             .await;
         assert_eq!(result_json(&capped)["returned"], 1);
     }
@@ -895,7 +895,7 @@ mod tests {
         // Android with an iOS enrollment state: refused.
         let bad = server
             .call_tool(
-                "bosun_device_register",
+                "bacchetta_device_register",
                 &json!({"id": "d1", "label": "D1", "platform": "android", "transport": "x",
                         "enrollment": "enrolled_supervised",
                         "operator_approval": {"approved_by": "op"}}),
@@ -905,7 +905,7 @@ mod tests {
         // iOS without approval: the gate refuses before validation.
         let gated = server
             .call_tool(
-                "bosun_device_register",
+                "bacchetta_device_register",
                 &json!({"id": "d2", "label": "D2", "platform": "ios", "transport": "udid"}),
             )
             .await;
@@ -916,7 +916,7 @@ mod tests {
         // iOS with approval: registers as unenrolled by default.
         let ok = server
             .call_tool(
-                "bosun_device_register",
+                "bacchetta_device_register",
                 &json!({"id": "d2", "label": "D2", "platform": "ios", "transport": "udid",
                         "operator_approval": {"approved_by": "op"}}),
             )

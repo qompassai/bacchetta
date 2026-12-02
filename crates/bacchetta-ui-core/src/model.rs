@@ -5,7 +5,7 @@
 //! The pending-action queue is the approvals surface. A pending
 //! action is an *intended* mutation composed in a UI; its state is
 //! the server gate's own verdict, computed by calling
-//! `bosun::gate::decide` — the same pure function the MCP server
+//! `bacchetta::gate::decide` — the same pure function the MCP server
 //! dispatches through. The UIs hold no execution path: no function
 //! in this crate calls a mutation backend. An action the gate
 //! allows on a presented approval is still only *shown* as
@@ -14,15 +14,15 @@
 
 use std::path::{Path, PathBuf};
 
-use bosun::backend::{BackendError, Backends};
-use bosun::capability::DeviceRecord;
-use bosun::gate::{Action, Approval, Decision};
-use bosun::store::Store;
+use bacchetta::backend::{BackendError, Backends};
+use bacchetta::capability::DeviceRecord;
+use bacchetta::gate::{Action, Approval, Decision};
+use bacchetta::store::Store;
 use serde_json::Value;
 
-/// The bosun home directory (inventory, settings, MDM state),
+/// The bacchetta home directory (inventory, settings, MDM state),
 /// resolved by the server store's own environment contract
-/// (`$BOSUN_HOME`, default `~/.local/share/bosun`).
+/// (`$BACCHETTA_HOME`, default `~/.local/share/bacchetta`).
 pub fn home_dir() -> Result<PathBuf, String> {
     let path = Store::path_from_env().map_err(|e| format!("{}: {}", e.code, e.message))?;
     Ok(path
@@ -73,7 +73,7 @@ impl PendingAction {
     /// capability before approval.
     pub fn evaluate(&self, devices: &[DeviceRecord], approval: Option<&Approval>) -> Decision {
         let device = devices.iter().find(|d| d.id == self.device_id);
-        bosun::gate::decide(self.action, device, approval)
+        bacchetta::gate::decide(self.action, device, approval)
     }
 
     /// A one-line rendering of the verdict for list surfaces:
@@ -95,7 +95,7 @@ impl PendingAction {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bosun::capability::{Enrollment, Platform};
+    use bacchetta::capability::{Enrollment, Platform};
 
     fn fleet() -> Vec<DeviceRecord> {
         vec![

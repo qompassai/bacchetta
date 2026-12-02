@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Theodolite diagnostics probe for the bosun Stage 0 tree.
+"""Theodolite diagnostics probe for the bacchetta Stage 0 tree.
 
 Follows the estate's Rust-route discipline (the 2026-11-10 cure):
 the .bacon-locations producer runs BEFORE each bridge session,
@@ -107,7 +107,7 @@ class Session:
             "params": {
                 "protocolVersion": "2026-07-28",
                 "capabilities": {},
-                "clientInfo": {"name": "bosun-stage0-theodolite", "version": "1.0"},
+                "clientInfo": {"name": "bacchetta-stage0-theodolite", "version": "1.0"},
                 "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
                           "io.modelcontextprotocol/clientCapabilities": {}},
             },

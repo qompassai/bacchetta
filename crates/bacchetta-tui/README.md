@@ -1,6 +1,6 @@
-# bosun-tui
+# bacchetta-tui
 
-Terminal front end for the bosun provisioning server: device
+Terminal front end for the bacchetta provisioning server: device
 inventory, read-only diagnostics, and the pending-approvals
 surface. Verdicts in the approvals queue come from the server's
 own `gate::decide()`; the TUI composes and judges mutations but
@@ -44,16 +44,16 @@ kitty (`~/.config/kitty/kitty.conf`):
 font_family DaddyTimeMono Nerd Font
 ```
 
-The GUI (`bosun-gui`) runs its own renderer, so it *can* and does
+The GUI (`bacchetta-gui`) runs its own renderer, so it *can* and does
 switch fonts itself: Daddy Time Mono Nerd Font by default, with a
 persisted switcher in its Settings surface. Both front ends share
-the same choice through `ui-settings.json` in the bosun home —
+the same choice through `ui-settings.json` in the bacchetta home —
 set the font in the GUI and the file records it; the TUI reads
 the same file so tooling can report the estate's chosen family,
 even though the terminal remains the TUI's font authority.
 
 ## Captures
 
-`bosun-tui capture-text <path>` renders the fixture fleet (no
+`bacchetta-tui capture-text <path>` renders the fixture fleet (no
 terminal, no real inventory) to a text file — the deterministic
 capture used by the build gates.

@@ -176,7 +176,7 @@ def cmd_dry_run(args):
     write_key(vendor_key, key)
     cert = openssl(
         ["req", "-x509", "-new", "-key", str(vendor_key), "-days", "30",
-         "-subj", "/CN=Throwaway MDM Vendor (dry run)/O=Bosun Dry Run"]
+         "-subj", "/CN=Throwaway MDM Vendor (dry run)/O=Bacchetta Dry Run"]
     )
     vendor_cert.write_bytes(cert)
     print(f"vendor stand-in: {vendor_cert} (self-signed, mechanics only)")

@@ -1,6 +1,6 @@
 //! SCEP, as a clearly-fenced local CA step.
 //!
-//! The choice, and why (the full record is STAGE1.md): bosun
+//! The choice, and why (the full record is STAGE1.md): bacchetta
 //! does not implement the SCEP wire protocol's CMS envelope.
 //! What lands here is the part the check-in server actually
 //! depends on — a local certificate authority that verifies and
@@ -22,7 +22,7 @@
 //! profile's SCEP payload points at.
 //!
 //! Everything runs through bounded openssl subprocesses (the
-//! estate pattern), the CA key is 0600 under `$BOSUN_HOME/ca/`,
+//! estate pattern), the CA key is 0600 under `$BACCHETTA_HOME/ca/`,
 //! and no key material ever enters the repo tree.
 
 use std::io::Write;
@@ -209,7 +209,7 @@ fn set_key_permissions(path: &Path) -> Result<(), ScepError> {
     Ok(())
 }
 
-/// The local CA, rooted at `$BOSUN_HOME/ca/`.
+/// The local CA, rooted at `$BACCHETTA_HOME/ca/`.
 pub struct LocalCa {
     dir: PathBuf,
 }
@@ -271,7 +271,7 @@ impl LocalCa {
                 CA_DAYS.to_string(),
                 "-nodes".to_string(),
                 "-subj".to_string(),
-                "/CN=Bosun Local CA/O=Bosun".to_string(),
+                "/CN=Bacchetta Local CA/O=Bacchetta".to_string(),
             ],
             None,
         )?;
@@ -288,7 +288,7 @@ impl LocalCa {
         if !self.is_initialized() {
             return Err(ScepError::new(
                 "ca_not_initialized",
-                "no local CA yet; run `bosun ca-init` first",
+                "no local CA yet; run `bacchetta ca-init` first",
             ));
         }
         run_openssl(
@@ -322,7 +322,7 @@ impl LocalCa {
         if !self.is_initialized() {
             return Err(ScepError::new(
                 "ca_not_initialized",
-                "no local CA yet; run `bosun ca-init` first",
+                "no local CA yet; run `bacchetta ca-init` first",
             ));
         }
         if csr.is_empty() || csr.len() > MAX_CSR_BYTES {
@@ -424,7 +424,7 @@ mod tests {
 
     fn temp_ca(tag: &str) -> (PathBuf, LocalCa) {
         let dir =
-            std::env::temp_dir().join(format!("bosun-scep-test-{}-{tag}", std::process::id()));
+            std::env::temp_dir().join(format!("bacchetta-scep-test-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         (dir.clone(), LocalCa::new(&dir))
     }
@@ -443,7 +443,7 @@ mod tests {
                 csr.display().to_string(),
                 "-nodes".to_string(),
                 "-subj".to_string(),
-                "/CN=Bosun Device".to_string(),
+                "/CN=Bacchetta Device".to_string(),
             ],
             None,
         )

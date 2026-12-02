@@ -1,11 +1,11 @@
 //! The persisted MDM state: one bounded JSON file beside the
-//! inventory (`$BOSUN_HOME/mdm_state.json`) holding what the
+//! inventory (`$BACCHETTA_HOME/mdm_state.json`) holding what the
 //! protocol learns at runtime — per-device enrollment and push
 //! credentials, one-shot enrollment sessions, and the command
 //! records (queued → delivered → acknowledged/error) that the
 //! Stage 0 in-memory queue grew into.
 //!
-//! The MCP server and `bosun mdm-serve` are separate processes;
+//! The MCP server and `bacchetta mdm-serve` are separate processes;
 //! this file is their meeting point. Both sides load it fresh
 //! for each operation and rewrite it whole on change, atomically,
 //! exactly like the inventory store. At household scale that is
@@ -458,7 +458,7 @@ impl MdmState {
                 format!("MDM command queue is at its bound of {MAX_QUEUED_COMMANDS}"),
             ));
         }
-        let uuid = format!("bosun-cmd-{:06}", self.inner.next_seq);
+        let uuid = format!("bacchetta-cmd-{:06}", self.inner.next_seq);
         // Validation render: the UUID in the render is a probe;
         // the stored record renders again at delivery.
         kind.to_command_value(&uuid)
@@ -607,8 +607,10 @@ mod tests {
     use super::*;
 
     fn temp_home(tag: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("bosun-mdmstate-test-{}-{tag}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "bacchetta-mdmstate-test-{}-{tag}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }
@@ -656,7 +658,7 @@ mod tests {
         state.next_deliverable("udid-1", 110).expect("deliver");
 
         let err = state
-            .record_response("udid-1", "bosun-cmd-999999", true, Value::Null, 120)
+            .record_response("udid-1", "bacchetta-cmd-999999", true, Value::Null, 120)
             .expect_err("unknown uuid must refuse");
         assert_eq!(err.code, "command_not_found");
         let err = state

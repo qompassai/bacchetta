@@ -1,14 +1,14 @@
 //! The simulated-device gate: Stage 1's exit evidence.
 //!
 //! A test harness plays the iPhone's side of the MDM protocol
-//! end-to-end against bosun's real processes on localhost:
+//! end-to-end against bacchetta's real processes on localhost:
 //!
 //!   enroll (Authenticate / TokenUpdate) → push wake (mock APNs)
 //!   → check in → DeviceInformation → respond →
 //!   InstallApplication → acknowledge
 //!
-//! The MCP server and `bosun mdm-serve` run as separate
-//! processes over one shared BOSUN_HOME, exactly as deployed;
+//! The MCP server and `bacchetta mdm-serve` run as separate
+//! processes over one shared BACCHETTA_HOME, exactly as deployed;
 //! the device side is raw HTTP + the crate's plist codec. The
 //! adversarial half: a wrong-UUID response must not clear the
 //! queue record, and an install for an unsupervised device must
@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use bosun::plist;
+use bacchetta::plist;
 use serde_json::{Value, json};
 
 const UDID: &str = "00008030-SIMULATED0001";
@@ -47,24 +47,33 @@ impl Drop for Guard {
 fn shared_env(home: &Path, port: u16) -> Vec<(String, String)> {
     let home = home.display().to_string();
     vec![
-        ("BOSUN_HOME".to_string(), home.clone()),
-        ("BOSUN_MDM_BIND".to_string(), format!("127.0.0.1:{port}")),
+        ("BACCHETTA_HOME".to_string(), home.clone()),
         (
-            "BOSUN_MDM_SERVER_URL".to_string(),
+            "BACCHETTA_MDM_BIND".to_string(),
+            format!("127.0.0.1:{port}"),
+        ),
+        (
+            "BACCHETTA_MDM_SERVER_URL".to_string(),
             format!("https://127.0.0.1:{port}"),
         ),
         (
-            "BOSUN_MDM_ALLOW_PLAIN_LOOPBACK".to_string(),
+            "BACCHETTA_MDM_ALLOW_PLAIN_LOOPBACK".to_string(),
             "1".to_string(),
         ),
-        ("BOSUN_MDM_PUSH_TRANSPORT".to_string(), "mock".to_string()),
         (
-            "BOSUN_MDM_PUSH_CERT".to_string(),
+            "BACCHETTA_MDM_PUSH_TRANSPORT".to_string(),
+            "mock".to_string(),
+        ),
+        (
+            "BACCHETTA_MDM_PUSH_CERT".to_string(),
             format!("{home}/push.pem"),
         ),
-        ("BOSUN_MDM_PUSH_KEY".to_string(), format!("{home}/push.key")),
         (
-            "BOSUN_MDM_TOPIC".to_string(),
+            "BACCHETTA_MDM_PUSH_KEY".to_string(),
+            format!("{home}/push.key"),
+        ),
+        (
+            "BACCHETTA_MDM_TOPIC".to_string(),
             "com.apple.mgmt.External.simulated".to_string(),
         ),
     ]
@@ -82,7 +91,7 @@ fn spawn(bin: &Path, args: &[&str], home: &Path, port: u16, stdio: bool) -> Chil
             .stdout(Stdio::null())
             .stderr(Stdio::null());
     }
-    cmd.spawn().expect("spawn bosun")
+    cmd.spawn().expect("spawn bacchetta")
 }
 
 // ---------------------------------------------------------------------------
@@ -195,9 +204,9 @@ fn wait_for_server(port: u16) {
 
 fn temp_home() -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
-        "bosun-sim-test-{}-{}",
+        "bacchetta-sim-test-{}-{}",
         std::process::id(),
-        bosun::mdmstate::random_token().expect("rng")
+        bacchetta::mdmstate::random_token().expect("rng")
     ));
     std::fs::create_dir_all(&dir).expect("mkdir home");
     dir
@@ -213,7 +222,7 @@ fn approved() -> Value {
 
 #[test]
 fn simulated_device_round_trip() {
-    let bin = PathBuf::from(env!("CARGO_BIN_EXE_bosun"));
+    let bin = PathBuf::from(env!("CARGO_BIN_EXE_bacchetta"));
     let home = temp_home();
     let port = {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind 0");
@@ -227,7 +236,7 @@ fn simulated_device_round_trip() {
     //    unsupervised. Both start unenrolled in the inventory.
     for (id, udid) in [("iphone-sim", UDID), ("iphone-sim2", UDID2)] {
         let (body, is_error) = mcp.call(
-            "bosun_device_register",
+            "bacchetta_device_register",
             json!({"id": id, "label": id, "platform": "ios", "transport": udid,
                    "operator_approval": approved()}),
         );
@@ -237,7 +246,7 @@ fn simulated_device_round_trip() {
 
     // -- Enrollment profile for the supervised device.
     let (body, is_error) = mcp.call(
-        "bosun_mdm_enrollment_profile",
+        "bacchetta_mdm_enrollment_profile",
         json!({"device_id": "iphone-sim", "enrollment": "enrolled_supervised",
                "operator_approval": approved()}),
     );
@@ -272,12 +281,12 @@ fn simulated_device_round_trip() {
 
     // The inventory record now reads supervised: the MDM state
     // overlay reflects the enacted enrollment.
-    let (body, _) = mcp.call("bosun_device_get", json!({"device_id": "iphone-sim"}));
+    let (body, _) = mcp.call("bacchetta_device_get", json!({"device_id": "iphone-sim"}));
     assert_eq!(body["enrollment"], "enrolled_supervised", "overlay: {body}");
 
     // -- Diagnostics queues DeviceInformation.
     let (body, is_error) = mcp.call(
-        "bosun_device_diagnostics",
+        "bacchetta_device_diagnostics",
         json!({"device_id": "iphone-sim"}),
     );
     assert!(!is_error, "diagnostics: {body}");
@@ -287,7 +296,7 @@ fn simulated_device_round_trip() {
     // -- The push wake reaches the mock APNs with the device's
     //    token and magic.
     let (body, is_error) = mcp.call(
-        "bosun_mdm_send_push",
+        "bacchetta_mdm_send_push",
         json!({"device_id": "iphone-sim", "operator_approval": approved()}),
     );
     assert!(!is_error, "send_push: {body}");
@@ -325,14 +334,14 @@ fn simulated_device_round_trip() {
         ),
     );
     assert_eq!(status, 200, "DeviceInformation response");
-    let (body, _) = mcp.call("bosun_mdm_queue", json!({"device_id": "iphone-sim"}));
+    let (body, _) = mcp.call("bacchetta_mdm_queue", json!({"device_id": "iphone-sim"}));
     let record = &body["commands"][0];
     assert_eq!(record["state"], "acknowledged", "queue record: {record}");
     assert_eq!(record["response"]["QueryResponses"]["OSVersion"], "26.0");
 
     // -- InstallApplication by the same path.
     let (body, is_error) = mcp.call(
-        "bosun_package_install",
+        "bacchetta_package_install",
         json!({"device_id": "iphone-sim", "package": "123456789",
                "operator_approval": approved()}),
     );
@@ -357,10 +366,10 @@ fn simulated_device_round_trip() {
         "PUT",
         "/mdm/server",
         &plist_body(&json!({"UDID": UDID, "Status": "Acknowledged",
-                            "CommandUUID": "bosun-cmd-999999"})),
+                            "CommandUUID": "bacchetta-cmd-999999"})),
     );
     assert_eq!(status, 400, "wrong-UUID response must refuse");
-    let (body, _) = mcp.call("bosun_mdm_queue", json!({"device_id": "iphone-sim"}));
+    let (body, _) = mcp.call("bacchetta_mdm_queue", json!({"device_id": "iphone-sim"}));
     let record = body["commands"]
         .as_array()
         .expect("commands")
@@ -377,7 +386,7 @@ fn simulated_device_round_trip() {
         &plist_body(&json!({"UDID": UDID, "Status": "Acknowledged", "CommandUUID": uuid2})),
     );
     assert_eq!(status, 200);
-    let (body, _) = mcp.call("bosun_mdm_queue", json!({"device_id": "iphone-sim"}));
+    let (body, _) = mcp.call("bacchetta_mdm_queue", json!({"device_id": "iphone-sim"}));
     let record = body["commands"]
         .as_array()
         .expect("commands")
@@ -390,7 +399,7 @@ fn simulated_device_round_trip() {
     //    unsupervised; an approved install refuses at the
     //    capability layer and queues nothing.
     let (body, is_error) = mcp.call(
-        "bosun_mdm_enrollment_profile",
+        "bacchetta_mdm_enrollment_profile",
         json!({"device_id": "iphone-sim2", "enrollment": "enrolled_unsupervised",
                "operator_approval": approved()}),
     );
@@ -404,13 +413,13 @@ fn simulated_device_round_trip() {
     );
     assert_eq!(status, 200);
     let (body, is_error) = mcp.call(
-        "bosun_package_install",
+        "bacchetta_package_install",
         json!({"device_id": "iphone-sim2", "package": "123456789",
                "operator_approval": approved()}),
     );
     assert!(is_error, "unsupervised install must fail: {body}");
     assert_eq!(body["error"]["code"], "capability_not_declared");
-    let (body, _) = mcp.call("bosun_mdm_queue", json!({"device_id": "iphone-sim2"}));
+    let (body, _) = mcp.call("bacchetta_mdm_queue", json!({"device_id": "iphone-sim2"}));
     assert_eq!(
         body["commands"].as_array().map(Vec::len),
         Some(0),

@@ -70,8 +70,8 @@ pub fn build_profile(
 
     let mut scep_content = serde_json::Map::new();
     scep_content.insert("URL".to_string(), json!(config.scep_url()));
-    scep_content.insert("Name".to_string(), json!("Bosun Identity"));
-    scep_content.insert("Subject".to_string(), json!([[["CN", "Bosun Device"]]]));
+    scep_content.insert("Name".to_string(), json!("Bacchetta Identity"));
+    scep_content.insert("Subject".to_string(), json!([[["CN", "Bacchetta Device"]]]));
     scep_content.insert("KeyType".to_string(), json!("RSA"));
     scep_content.insert("KeySize".to_string(), json!(2048));
     // 5 = digital signature (1) + key encipherment (4): the
@@ -100,27 +100,27 @@ pub fn build_profile(
     json!({
         "PayloadType": "Configuration",
         "PayloadVersion": 1,
-        "PayloadIdentifier": "ai.qompass.bosun.enrollment",
+        "PayloadIdentifier": "ai.qompass.bacchetta.enrollment",
         "PayloadUUID": root_uuid,
-        "PayloadDisplayName": "Bosun Enrollment",
-        "PayloadDescription": "Enrolls this device with the household bosun MDM server.",
+        "PayloadDisplayName": "Bacchetta Enrollment",
+        "PayloadDescription": "Enrolls this device with the household bacchetta MDM server.",
         "PayloadOrganization": "Qompass AI",
         "PayloadRemovalDisallowed": supervised,
         "PayloadContent": [
             {
                 "PayloadType": "com.apple.security.scep",
                 "PayloadVersion": 1,
-                "PayloadIdentifier": "ai.qompass.bosun.scep",
+                "PayloadIdentifier": "ai.qompass.bacchetta.scep",
                 "PayloadUUID": scep_uuid,
-                "PayloadDisplayName": "Bosun Identity (SCEP)",
+                "PayloadDisplayName": "Bacchetta Identity (SCEP)",
                 "PayloadContent": Value::Object(scep_content),
             },
             {
                 "PayloadType": "com.apple.mdm",
                 "PayloadVersion": 1,
-                "PayloadIdentifier": "ai.qompass.bosun.mdm",
+                "PayloadIdentifier": "ai.qompass.bacchetta.mdm",
                 "PayloadUUID": mdm_uuid,
-                "PayloadDisplayName": "Bosun MDM",
+                "PayloadDisplayName": "Bacchetta MDM",
                 "PayloadContent": Value::Object(mdm_content),
             },
         ],
@@ -144,7 +144,7 @@ mod tests {
 
     fn config() -> MdmConfig {
         MdmConfig::for_test(
-            std::path::Path::new("/tmp/bosun-profile-test"),
+            std::path::Path::new("/tmp/bacchetta-profile-test"),
             "127.0.0.1:8443".parse().expect("addr"),
         )
     }

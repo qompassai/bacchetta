@@ -1,5 +1,5 @@
 //! Theme-agreement gate for the GUI: after startup application,
-//! the window's effective Theme values must equal bosun-ui-core's
+//! the window's effective Theme values must equal bacchetta-ui-core's
 //! canonical tokens — and the canonical tokens are pinned here to
 //! the commissioned spec hex values, independently of the
 //! implementation, so a token edit anywhere trips this test.
@@ -9,9 +9,9 @@
 
 use std::rc::Rc;
 
-use bosun_gui::{AppWindow, Theme};
-use bosun_ui_core::settings::{DEFAULT_FONT_FAMILY, UiSettings};
-use bosun_ui_core::theme::{TOKENS, agreement_errors};
+use bacchetta_gui::{AppWindow, Theme};
+use bacchetta_ui_core::settings::{DEFAULT_FONT_FAMILY, UiSettings};
+use bacchetta_ui_core::theme::{TOKENS, agreement_errors};
 use slint::ComponentHandle;
 use slint::platform::WindowAdapter;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -39,8 +39,8 @@ fn gui_effective_theme_agrees_with_the_canonical_tokens() {
     assert_eq!(TOKENS.bg.to_hex(), "#0A0E14");
     assert_eq!(TOKENS.secondary.to_hex(), "#7DD7FD");
 
-    let ui: AppWindow = bosun_gui::make_window(&UiSettings::default());
-    let errors = agreement_errors(&bosun_gui::effective_tokens(&ui));
+    let ui: AppWindow = bacchetta_gui::make_window(&UiSettings::default());
+    let errors = agreement_errors(&bacchetta_gui::effective_tokens(&ui));
     assert!(errors.is_empty(), "theme disagreement: {errors:?}");
 
     // The default font, applied from the default settings, is the

@@ -210,7 +210,7 @@ impl CommandQueue {
         if self.entries.len() >= MAX_QUEUED_COMMANDS {
             return None;
         }
-        let uuid = format!("bosun-cmd-{:06}", self.next_seq);
+        let uuid = format!("bacchetta-cmd-{:06}", self.next_seq);
         self.next_seq += 1;
         self.entries.push((
             device_udid.to_string(),
@@ -286,9 +286,9 @@ mod tests {
     #[test]
     fn commands_render_their_wire_shape() {
         let info = MdmCommandKind::DeviceInformation
-            .to_command_value("bosun-cmd-000001")
+            .to_command_value("bacchetta-cmd-000001")
             .expect("renders");
-        assert_eq!(info["CommandUUID"], "bosun-cmd-000001");
+        assert_eq!(info["CommandUUID"], "bacchetta-cmd-000001");
         assert_eq!(info["Command"]["RequestType"], "DeviceInformation");
         assert!(
             info["Command"]["Queries"]
