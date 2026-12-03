@@ -1,6 +1,6 @@
 [package]
 name = "bacchetta-tui"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "Apache-2.0"
 description = "Terminal front end for the bacchetta provisioning server: device inventory, read-only diagnostics, and the pending-approvals surface, in the bacchetta theme."

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0 — 2026-12-02
+
+Version-surface sync and metadata fix, no behaviour change: the root
+package gains the `repository` field it was missing at the 0.1.0
+crates.io publish (the field takes effect on the next crates.io
+publish of the new version), and the version moves in lockstep
+across the root package, the three member crates
+(`bacchetta-ui-core`, `bacchetta-tui`, `bacchetta-gui`), both
+`server.json` fields and the agent card. Development register
+(SemVer 0.x). Crates.io and MCP Registry republication are separate
+Owner-authorized acts and have NOT been performed for 0.2.0.
+
 ## 0.1.0 (as bacchetta) — 2026-12-02
 
 **Renamed: `bosun` -> `bacchetta`** (Owner ruling 2026-12-02: the

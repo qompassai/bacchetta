@@ -22,7 +22,7 @@
     "url": "https://github.com/qompassai/bacchetta"
   },
   "title": "Bacchetta",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "websiteUrl": "https://qompass.ai/solutions/bacchetta/",
   "packages": [
     {
@@ -31,7 +31,7 @@
       "transport": {
         "type": "stdio"
       },
-      "version": "0.1.0"
+      "version": "0.2.0"
     }
   ]
 }

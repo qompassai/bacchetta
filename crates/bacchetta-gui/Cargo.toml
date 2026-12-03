@@ -1,6 +1,6 @@
 [package]
 name = "bacchetta-gui"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "Apache-2.0"
 description = "Graphical front end for the bacchetta provisioning server (Slint): device inventory, read-only diagnostics, pending approvals, and settings with a persisted font switcher. Same state and theme as bacchetta-tui."
