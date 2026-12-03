@@ -24,6 +24,8 @@ use crate::capability::{Capability, DeviceRecord};
 pub enum Action {
     RegisterDevice,
     EnrollDevice,
+    MintEnrollmentToken,
+    RevokeDevice,
     PackageInstall,
     PackageUpdate,
     Reboot,
@@ -35,6 +37,8 @@ impl Action {
         match raw {
             "register_device" => Some(Action::RegisterDevice),
             "enroll_device" => Some(Action::EnrollDevice),
+            "mint_enrollment_token" => Some(Action::MintEnrollmentToken),
+            "revoke_device" => Some(Action::RevokeDevice),
             "package_install" => Some(Action::PackageInstall),
             "package_update" => Some(Action::PackageUpdate),
             "reboot" => Some(Action::Reboot),
@@ -47,6 +51,8 @@ impl Action {
         match self {
             Action::RegisterDevice => "register_device",
             Action::EnrollDevice => "enroll_device",
+            Action::MintEnrollmentToken => "mint_enrollment_token",
+            Action::RevokeDevice => "revoke_device",
             Action::PackageInstall => "package_install",
             Action::PackageUpdate => "package_update",
             Action::Reboot => "reboot",
@@ -57,12 +63,19 @@ impl Action {
     /// The capability a device must declare for this action.
     /// Registration and enrollment-profile generation target the
     /// inventory itself, not a device's live surface, so they
-    /// need no device capability. A push wake asks the device to
-    /// check in — any enrolled device declares diagnostics, and
-    /// that is the floor the wake requires.
+    /// need no device capability. The fleet actions
+    /// (mint_enrollment_token, revoke_device) target the
+    /// registry, not a device surface — the fleet registry
+    /// checks the target device's status itself, and the gate's
+    /// part is the operator approval. A push wake asks the
+    /// device to check in — any enrolled device declares
+    /// diagnostics, and that is the floor the wake requires.
     pub fn required_capability(&self) -> Option<Capability> {
         match self {
-            Action::RegisterDevice | Action::EnrollDevice => None,
+            Action::RegisterDevice
+            | Action::EnrollDevice
+            | Action::MintEnrollmentToken
+            | Action::RevokeDevice => None,
             Action::PackageInstall => Some(Capability::PackageInstall),
             Action::PackageUpdate => Some(Capability::PackageUpdate),
             Action::Reboot => Some(Capability::Reboot),
@@ -429,5 +442,47 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn fleet_operator_actions_require_approval_only() {
+        // Minting an enrollment token and revoking a device are
+        // operator acts on the registry: no device capability is
+        // consulted, but an approval is mandatory — an agent
+        // presenting no approval (or an unverified one on a
+        // key-holding server) is refused by name.
+        for action in [Action::MintEnrollmentToken, Action::RevokeDevice] {
+            assert_eq!(Action::parse(action.as_str()), Some(action));
+            assert_eq!(action.required_capability(), None);
+            assert!(matches!(
+                decide(action, None, None),
+                Decision::Deny {
+                    code: "operator_approval_required",
+                    ..
+                }
+            ));
+            assert!(decide(action, None, Some(&approval())).is_allow());
+            assert!(matches!(
+                decide_with_policy(
+                    action,
+                    None,
+                    Some(&approval()),
+                    ApprovalPolicy::RequireVerified
+                ),
+                Decision::Deny {
+                    code: "approval_not_verified",
+                    ..
+                }
+            ));
+            assert!(
+                decide_with_policy(
+                    action,
+                    None,
+                    Some(&verified_approval()),
+                    ApprovalPolicy::RequireVerified
+                )
+                .is_allow()
+            );
+        }
     }
 }

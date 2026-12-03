@@ -367,6 +367,13 @@ impl BacchettaServer {
             Action::RegisterDevice | Action::EnrollDevice | Action::PushWake => {
                 unreachable!("handled above")
             }
+            // The fleet actions are registry acts, not MCP
+            // tool actions: no tool dispatches them here (the
+            // fleet layer calls the gate directly), so this
+            // arm is unreachable by construction.
+            Action::MintEnrollmentToken | Action::RevokeDevice => {
+                unreachable!("fleet actions are not MCP tool actions")
+            }
         };
         match outcome {
             Ok(v) => text_result(&v, false),

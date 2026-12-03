@@ -57,8 +57,10 @@ impl ScepError {
 
 /// Run openssl with a wall-clock bound and an output bound.
 /// Local, fixed-purpose invocations only — the arguments are
-/// built by this module, never from wire input.
-fn run_openssl(args: &[String], stdin: Option<&[u8]>) -> Result<Vec<u8>, ScepError> {
+/// built by this module, never from wire input. `pub(crate)` so
+/// the fleet enrollment module drives the same bounded runner
+/// instead of growing a second one.
+pub(crate) fn run_openssl(args: &[String], stdin: Option<&[u8]>) -> Result<Vec<u8>, ScepError> {
     let mut cmd = Command::new("openssl");
     cmd.args(args)
         .stdin(if stdin.is_some() {
@@ -319,6 +321,87 @@ impl LocalCa {
     /// proof-of-possession, sign it, and answer with a
     /// certs-only PKCS#7 (DER).
     pub fn issue(&self, csr: &[u8]) -> Result<Vec<u8>, ScepError> {
+        let cert_path = self.sign_csr(csr)?;
+        let result = run_openssl(
+            &[
+                "crl2pkcs7".to_string(),
+                "-nocrl".to_string(),
+                "-certfile".to_string(),
+                cert_path.display().to_string(),
+                "-outform".to_string(),
+                "DER".to_string(),
+            ],
+            None,
+        );
+        let _ = std::fs::remove_file(&cert_path);
+        result
+    }
+
+    /// Issue a fleet client certificate: verify the CSR's
+    /// proof-of-possession, sign it, and return the certificate
+    /// itself (PEM + DER + the registry facts) instead of the
+    /// SCEP PKCS#7 wrapper. This is the enrollment route of the
+    /// fleet design (§1.1): the returned certificate's SHA-256
+    /// fingerprint is the device identity.
+    pub fn issue_certificate(&self, csr: &[u8]) -> Result<IssuedCert, ScepError> {
+        let cert_path = self.sign_csr(csr)?;
+        let read_back = (|| {
+            let pem = std::fs::read(&cert_path).map_err(|e| {
+                ScepError::new("ca_unwritable", format!("cannot read issued cert: {e}"))
+            })?;
+            let der = run_openssl(
+                &[
+                    "x509".to_string(),
+                    "-in".to_string(),
+                    cert_path.display().to_string(),
+                    "-outform".to_string(),
+                    "DER".to_string(),
+                ],
+                None,
+            )?;
+            let text = run_openssl(
+                &[
+                    "x509".to_string(),
+                    "-in".to_string(),
+                    cert_path.display().to_string(),
+                    "-noout".to_string(),
+                    "-serial".to_string(),
+                    "-enddate".to_string(),
+                ],
+                None,
+            )?;
+            let text = String::from_utf8_lossy(&text);
+            let mut serial = String::new();
+            let mut not_after = String::new();
+            for line in text.lines() {
+                if let Some(v) = line.strip_prefix("serial=") {
+                    serial = v.trim().to_string();
+                }
+                if let Some(v) = line.strip_prefix("notAfter=") {
+                    not_after = v.trim().to_string();
+                }
+            }
+            if serial.is_empty() || not_after.is_empty() {
+                return Err(ScepError::new(
+                    "cert_readback_failed",
+                    "openssl did not report a serial and expiry for the issued cert",
+                ));
+            }
+            Ok(IssuedCert {
+                cert_pem: pem,
+                cert_der: der,
+                serial,
+                not_after,
+            })
+        })();
+        let _ = std::fs::remove_file(&cert_path);
+        read_back
+    }
+
+    /// The shared signing core: bounds-check the CSR, stage it,
+    /// verify proof-of-possession, sign, and return the path of
+    /// the staged certificate PEM (the caller removes it).
+    fn sign_csr(&self, csr: &[u8]) -> Result<PathBuf, ScepError> {
         if !self.is_initialized() {
             return Err(ScepError::new(
                 "ca_not_initialized",
@@ -341,18 +424,23 @@ impl LocalCa {
         );
         let csr_path = self.dir.join(format!("req-{stamp}.csr"));
         let cert_path = self.dir.join(format!("cert-{stamp}.pem"));
-        let result = self.issue_inner(csr, &csr_path, &cert_path);
+        let result = self.sign_csr_inner(csr, &csr_path, &cert_path);
         let _ = std::fs::remove_file(&csr_path);
-        let _ = std::fs::remove_file(&cert_path);
-        result
+        match result {
+            Ok(()) => Ok(cert_path),
+            Err(e) => {
+                let _ = std::fs::remove_file(&cert_path);
+                Err(e)
+            }
+        }
     }
 
-    fn issue_inner(
+    fn sign_csr_inner(
         &self,
         csr: &[u8],
         csr_path: &Path,
         cert_path: &Path,
-    ) -> Result<Vec<u8>, ScepError> {
+    ) -> Result<(), ScepError> {
         std::fs::write(csr_path, csr)
             .map_err(|e| ScepError::new("ca_unwritable", format!("cannot stage CSR: {e}")))?;
         // DER CSRs start with a SEQUENCE tag; anything else is
@@ -403,19 +491,19 @@ impl LocalCa {
             ],
             None,
         )?;
-        // Certs-only PKCS#7: the SCEP CertRep payload shape.
-        run_openssl(
-            &[
-                "crl2pkcs7".to_string(),
-                "-nocrl".to_string(),
-                "-certfile".to_string(),
-                cert_path.display().to_string(),
-                "-outform".to_string(),
-                "DER".to_string(),
-            ],
-            None,
-        )
+        Ok(())
     }
+}
+
+/// One certificate issued by the local CA for the fleet
+/// enrollment route: the certificate in PEM and DER, its
+/// serial, and its expiry as openssl reports them. The device
+/// identity is the SHA-256 fingerprint of `cert_der`.
+pub struct IssuedCert {
+    pub cert_pem: Vec<u8>,
+    pub cert_der: Vec<u8>,
+    pub serial: String,
+    pub not_after: String,
 }
 
 #[cfg(test)]
@@ -490,6 +578,25 @@ mod tests {
         let p7 = ca.issue(&csr).expect("issue works");
         assert_eq!(p7.first(), Some(&0x30), "PKCS#7 is DER");
         assert!(p7.len() > 200, "PKCS#7 carries a certificate");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn issue_certificate_returns_the_cert_and_its_facts() {
+        // The fleet enrollment route: the issued certificate
+        // itself, with serial and expiry read back — and its
+        // DER fingerprint differs from the CA's (it is a leaf).
+        let (dir, ca) = temp_ca("fleet-issue");
+        ca.init().expect("ca init");
+        let csr = make_csr(&dir);
+        let issued = ca.issue_certificate(&csr).expect("issue certificate");
+        assert!(issued.cert_pem.starts_with(b"-----BEGIN CERTIFICATE-----"));
+        assert_eq!(issued.cert_der.first(), Some(&0x30));
+        assert!(!issued.serial.is_empty());
+        assert!(!issued.not_after.is_empty());
+        let leaf_fp = crate::approval::sha256(&issued.cert_der);
+        let ca_fp = crate::approval::sha256(&ca.ca_cert_der().expect("ca der"));
+        assert_ne!(leaf_fp, ca_fp);
         std::fs::remove_dir_all(&dir).ok();
     }
 
