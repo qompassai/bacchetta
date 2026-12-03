@@ -352,36 +352,58 @@ pub struct CapabilityAdvertisement {
     pub agent_version: String,
 }
 
-/// The T1 advertisement for an OS: the backends that will
-/// apply once their tranches land, and the step flags as they
-/// honestly stand at T1. Inventory works at enrollment (the
-/// self-report is an inventory); diff and apply do not exist
-/// until a backend implements them (T2+), so they are declared
-/// false rather than emulated — a plan approval against a T1
-/// advertisement is refused at the capability check, by design.
+/// The advertisement for an OS: the backends that apply to
+/// it, and the step flags as they honestly stand. Inventory
+/// works at enrollment (the self-report is an inventory).
+/// Diff and apply exist only where a backend implements the
+/// §3 contract — at T1 that was nowhere, and every flag stood
+/// false rather than emulated; T2's Linux backends (apt,
+/// pacman) implement the contract, so LinuxMint and Arch flip
+/// `can_diff`/`can_apply` here. The advertisement is the only
+/// switch (a plan approval against an advertisement without
+/// the flags is refused at the capability check, by design);
+/// advertisements already recorded keep the flags they were
+/// recorded with until re-declared.
 pub fn advertisement_for(
     os: FleetOs,
     device_id: &str,
     agent_version: &str,
     now: u64,
 ) -> CapabilityAdvertisement {
-    let (backends, can_rollback) = match os {
-        FleetOs::LinuxMint => (vec![Backend::Apt], RollbackSupport::BestEffort),
-        FleetOs::Arch => (vec![Backend::Pacman], RollbackSupport::BestEffort),
-        FleetOs::NixOs => (vec![Backend::NixOs], RollbackSupport::Full),
+    let (backends, can_rollback, can_diff, can_apply) = match os {
+        FleetOs::LinuxMint => (vec![Backend::Apt], RollbackSupport::BestEffort, true, true),
+        FleetOs::Arch => (
+            vec![Backend::Pacman],
+            RollbackSupport::BestEffort,
+            true,
+            true,
+        ),
+        FleetOs::NixOs => (vec![Backend::NixOs], RollbackSupport::Full, false, false),
         FleetOs::Windows11 => (
             vec![Backend::Winget, Backend::Msys2, Backend::WindowsUpdate],
             RollbackSupport::BestEffort,
+            false,
+            false,
         ),
-        FleetOs::Android => (vec![Backend::AndroidAgent], RollbackSupport::BestEffort),
-        FleetOs::Ios => (vec![Backend::IosMdm], RollbackSupport::Unsupported),
+        FleetOs::Android => (
+            vec![Backend::AndroidAgent],
+            RollbackSupport::BestEffort,
+            false,
+            false,
+        ),
+        FleetOs::Ios => (
+            vec![Backend::IosMdm],
+            RollbackSupport::Unsupported,
+            false,
+            false,
+        ),
     };
     CapabilityAdvertisement {
         device_id: device_id.to_string(),
         backends,
         can_inventory: true,
-        can_diff: false,
-        can_apply: false,
+        can_diff,
+        can_apply,
         can_reboot: false,
         can_rollback,
         declared_at: now,

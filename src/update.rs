@@ -17,12 +17,13 @@
 //!    (an operator cannot approve a device into a capability
 //!    it does not declare), then the operator approval, with
 //!    the same denial codes and verified-channel policy as
-//!    `gate::decide`. At T1 every advertisement declares
-//!    `can_apply: false`, so no plan can be approved yet —
-//!    the machine is complete and honest about it; T2's first
-//!    backend flips the flag by implementing the step.
-//! 5. Apply — the `PlanExecutor` trait. T1 ships no executor;
-//!    the transition exists so the state machine is whole.
+//!    `gate::decide`. At T1 every advertisement declared
+//!    `can_apply: false`, so no plan could be approved —
+//!    the machine was complete and honest about it; T2's
+//!    Linux backends flipped the flag by implementing the
+//!    step (the advertisement in `registry` is the switch).
+//! 5. Apply — the `PlanExecutor` trait. T1 shipped no
+//!    executor; T2's backends in `linuxbackend` implement it.
 //! 6. Verify by re-read — `verify_against`: a fresh snapshot
 //!    is compared against the plan. An update is done when
 //!    the re-read matches, never because an apply exited 0.

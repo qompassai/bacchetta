@@ -344,7 +344,32 @@ impl LocalCa {
     /// fleet design (§1.1): the returned certificate's SHA-256
     /// fingerprint is the device identity.
     pub fn issue_certificate(&self, csr: &[u8]) -> Result<IssuedCert, ScepError> {
-        let cert_path = self.sign_csr(csr)?;
+        self.issue_certificate_inner(csr, None)
+    }
+
+    /// Issue a fleet certificate with caller-named extra
+    /// extensions (one `key=value` line each) beyond the
+    /// fleet base set — the fleet server's certificate needs
+    /// its subjectAltName, which the caller names here rather
+    /// than the CA copying whatever a CSR asks for (a copied
+    /// `basicConstraints=CA:TRUE` request must never land).
+    pub fn issue_certificate_with_extensions(
+        &self,
+        csr: &[u8],
+        extensions: &str,
+    ) -> Result<IssuedCert, ScepError> {
+        self.issue_certificate_inner(csr, Some(extensions))
+    }
+
+    fn issue_certificate_inner(
+        &self,
+        csr: &[u8],
+        extensions: Option<&str>,
+    ) -> Result<IssuedCert, ScepError> {
+        // The fleet route always signs with the v3 extension
+        // set (sign_csr_ext's `Some`); `extensions` here is
+        // only the caller-named extras on top of the base set.
+        let cert_path = self.sign_csr_ext(csr, Some(extensions.unwrap_or("")))?;
         let read_back = (|| {
             let pem = std::fs::read(&cert_path).map_err(|e| {
                 ScepError::new("ca_unwritable", format!("cannot read issued cert: {e}"))
@@ -402,6 +427,20 @@ impl LocalCa {
     /// verify proof-of-possession, sign, and return the path of
     /// the staged certificate PEM (the caller removes it).
     fn sign_csr(&self, csr: &[u8]) -> Result<PathBuf, ScepError> {
+        self.sign_csr_ext(csr, None)
+    }
+
+    /// The signing core with the fleet v3 extension set.
+    /// `openssl x509 -req` on its own issues a v1 certificate
+    /// (no extensions at all), and v1 certificates are
+    /// unusable in the fleet channel: rustls-webpki verifies
+    /// v3 only, so a v1 device certificate could never
+    /// complete the mTLS handshake T2 builds. Fleet issuance
+    /// therefore signs with an extension file — basic
+    /// constraints (never a CA), key identifiers, plus any
+    /// caller-named extras — while the SCEP route above keeps
+    /// the plain signing it has always had.
+    fn sign_csr_ext(&self, csr: &[u8], extensions: Option<&str>) -> Result<PathBuf, ScepError> {
         if !self.is_initialized() {
             return Err(ScepError::new(
                 "ca_not_initialized",
@@ -424,8 +463,30 @@ impl LocalCa {
         );
         let csr_path = self.dir.join(format!("req-{stamp}.csr"));
         let cert_path = self.dir.join(format!("cert-{stamp}.pem"));
-        let result = self.sign_csr_inner(csr, &csr_path, &cert_path);
+        let ext_path = extensions.map(|extra| {
+            let path = self.dir.join(format!("ext-{stamp}.cnf"));
+            let body = format!(
+                "basicConstraints=critical,CA:FALSE\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always,issuer\n{extra}\n"
+            );
+            (path, body)
+        });
+        let result = (|| {
+            if let Some((path, body)) = &ext_path {
+                std::fs::write(path, body).map_err(|e| {
+                    ScepError::new("ca_unwritable", format!("cannot stage extensions: {e}"))
+                })?;
+            }
+            self.sign_csr_inner(
+                csr,
+                &csr_path,
+                &cert_path,
+                ext_path.as_ref().map(|(path, _)| path.as_path()),
+            )
+        })();
         let _ = std::fs::remove_file(&csr_path);
+        if let Some((path, _)) = &ext_path {
+            let _ = std::fs::remove_file(path);
+        }
         match result {
             Ok(()) => Ok(cert_path),
             Err(e) => {
@@ -440,6 +501,7 @@ impl LocalCa {
         csr: &[u8],
         csr_path: &Path,
         cert_path: &Path,
+        ext_path: Option<&Path>,
     ) -> Result<(), ScepError> {
         std::fs::write(csr_path, csr)
             .map_err(|e| ScepError::new("ca_unwritable", format!("cannot stage CSR: {e}")))?;
@@ -470,27 +532,32 @@ impl LocalCa {
                 format!("CSR proof-of-possession does not verify: {}", e.message),
             )
         })?;
-        run_openssl(
-            &[
-                "x509".to_string(),
-                "-req".to_string(),
-                "-in".to_string(),
-                csr_path.display().to_string(),
-                "-inform".to_string(),
-                inform.to_string(),
-                "-CA".to_string(),
-                self.cert_path().display().to_string(),
-                "-CAkey".to_string(),
-                self.key_path().display().to_string(),
-                "-CAcreateserial".to_string(),
-                "-days".to_string(),
-                LEAF_DAYS.to_string(),
-                "-sha256".to_string(),
-                "-out".to_string(),
-                cert_path.display().to_string(),
-            ],
-            None,
-        )?;
+        let mut args: Vec<String> = [
+            "x509",
+            "-req",
+            "-in",
+            &csr_path.display().to_string(),
+            "-inform",
+            inform,
+            "-CA",
+            &self.cert_path().display().to_string(),
+            "-CAkey",
+            &self.key_path().display().to_string(),
+            "-CAcreateserial",
+            "-days",
+            &LEAF_DAYS.to_string(),
+            "-sha256",
+            "-out",
+            &cert_path.display().to_string(),
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        if let Some(ext_path) = ext_path {
+            args.push("-extfile".to_string());
+            args.push(ext_path.display().to_string());
+        }
+        run_openssl(&args, None)?;
         Ok(())
     }
 }

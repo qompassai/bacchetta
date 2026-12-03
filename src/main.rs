@@ -21,6 +21,11 @@
 //!   `~/.local/share/bacchetta/inventory.json`.
 //! - `bacchetta mdm-serve` — the MDM HTTPS server (check-in,
 //!   command channel, SCEP, profile download).
+//! - `bacchetta fleet-serve` — the fleet mTLS endpoint
+//!   (client-certificate channel for enrolled devices; bind
+//!   `BACCHETTA_FLEET_BIND`, server pair
+//!   `BACCHETTA_FLEET_TLS_CERT`/`BACCHETTA_FLEET_TLS_KEY`,
+//!   generated under the home from the fleet CA when unset).
 //! - `bacchetta ca-init` — create the local SCEP CA under the home.
 //! - `bacchetta approve --action A --by NAME [--device ID]
 //!   [--ttl SECONDS]` — mint an approval-channel token on
@@ -72,6 +77,41 @@ fn mdm_serve_cmd() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("bacchetta mdm-serve: {}: {}", e.code, e.message);
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn fleet_serve_cmd() -> ExitCode {
+    let home = match home_from_env() {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("bacchetta: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let bind: std::net::SocketAddr = match std::env::var("BACCHETTA_FLEET_BIND") {
+        Ok(raw) => match raw.parse() {
+            Ok(addr) => addr,
+            Err(e) => {
+                eprintln!("bacchetta fleet-serve: BACCHETTA_FLEET_BIND {raw:?}: {e}");
+                return ExitCode::FAILURE;
+            }
+        },
+        Err(_) => "127.0.0.1:8444".parse().expect("literal socket addr"),
+    };
+    let mut ctx = bacchetta::fleethttp::FleetContext::new(home, bind);
+    if let (Ok(cert), Ok(key)) = (
+        std::env::var("BACCHETTA_FLEET_TLS_CERT"),
+        std::env::var("BACCHETTA_FLEET_TLS_KEY"),
+    ) {
+        ctx.tls_cert = Some(PathBuf::from(cert));
+        ctx.tls_key = Some(PathBuf::from(key));
+    }
+    match bacchetta::fleethttp::serve(ctx) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("bacchetta fleet-serve: {}: {}", e.code, e.message);
             ExitCode::FAILURE
         }
     }
@@ -232,6 +272,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("mdm-serve") => return mdm_serve_cmd(),
+        Some("fleet-serve") => return fleet_serve_cmd(),
         Some("ca-init") => return ca_init_cmd(),
         Some("approve") => return approve_cmd(&args[1..]),
         _ => {}
