@@ -168,3 +168,7 @@ its verified approval channel.
 profile D-1607) are a provisioning pair; `tests/manifest_agreement.rs`
 holds their join invariant by test. Provider of record is the
 studio, Qompass AI — never a personal name (D-489).
+
+## License
+
+This repository is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the full text.
