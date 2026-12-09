@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+title: "bacchetta"
+abstract: "Qompass remote device provisioning MCP: diagnostics and operator-gated package management for Android, Windows, and iOS (full MDM)."
+authors:
+  - name: "Qompass AI"
+version: 0.2.0
+date-released: 2026-12-08
+repository-code: "https://github.com/Qompass/bacchetta"
+license: Apache-2.0
