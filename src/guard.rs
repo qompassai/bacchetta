@@ -42,15 +42,36 @@ enum Classified {
     Forward,
     /// A legacy `initialize` request: refuse it here, with this id.
     RefuseInitialize(Value),
+    /// A `resources/read` with no string `uri`: refuse it here,
+    /// with this id (the guard owns the shape contract for the
+    /// resource methods, as in the gunsmith pilot).
+    RefuseRead(Value),
     /// A notification-shaped `initialize` (no id): it opens
     /// nothing and is answered with nothing; drop it.
     Drop,
 }
 
+/// The JSON-RPC invalid-params error code.
+const INVALID_PARAMS: i64 = -32602;
+
 fn classify(line: &[u8]) -> Classified {
     let Ok(value) = serde_json::from_slice::<Value>(line) else {
         return Classified::Forward;
     };
+    if value.get("method").and_then(Value::as_str) == Some("resources/read") {
+        let has_uri = value
+            .get("params")
+            .and_then(|p| p.get("uri"))
+            .and_then(Value::as_str)
+            .is_some_and(|u| !u.is_empty());
+        if has_uri {
+            return Classified::Forward;
+        }
+        return match value.get("id") {
+            Some(id) if !id.is_null() => Classified::RefuseRead(id.clone()),
+            _ => Classified::Drop,
+        };
+    }
     if value.get("method").and_then(Value::as_str) != Some("initialize") {
         return Classified::Forward;
     }
@@ -58,6 +79,18 @@ fn classify(line: &[u8]) -> Classified {
         Some(id) if !id.is_null() => Classified::RefuseInitialize(id.clone()),
         _ => Classified::Drop,
     }
+}
+
+fn read_refusal_frame(id: &Value) -> String {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": {
+            "code": INVALID_PARAMS,
+            "message": "resources/read requires a uri",
+        },
+    })
+    .to_string()
 }
 
 fn refusal_frame(id: &Value) -> String {
@@ -105,6 +138,13 @@ pub async fn run(
                     client_write.write_all(b"\n").await?;
                 }
                 client_write.flush().await?;
+            }
+            Classified::RefuseRead(id) => {
+                let frame = read_refusal_frame(&id);
+                let mut out = stdout.lock().await;
+                out.write_all(frame.as_bytes()).await?;
+                out.write_all(b"\n").await?;
+                out.flush().await?;
             }
             Classified::RefuseInitialize(id) => {
                 let frame = refusal_frame(&id);
@@ -182,6 +222,34 @@ mod tests {
         let parsed: Value = serde_json::from_str(&refusal).expect("refusal is JSON");
         assert_eq!(parsed["error"]["code"], UNSUPPORTED_PROTOCOL_VERSION);
         assert_eq!(parsed["error"]["data"]["supported"][0], SUPPORTED_ERA);
+    }
+
+    #[test]
+    fn read_without_a_uri_is_refused_at_the_guard() {
+        for frame in [
+            "{\"id\":3,\"jsonrpc\":\"2.0\",\"method\":\"resources/read\",\"params\":{}}",
+            "{\"id\":3,\"jsonrpc\":\"2.0\",\"method\":\"resources/read\"}",
+            "{\"id\":3,\"jsonrpc\":\"2.0\",\"method\":\"resources/read\",\"params\":{\"uri\":7}}",
+        ] {
+            match classify_str(frame) {
+                Classified::RefuseRead(id) => assert_eq!(id, json!(3)),
+                _ => panic!("uri-less read must be refused: {frame}"),
+            }
+        }
+        let refusal = read_refusal_frame(&json!(3));
+        let parsed: Value = serde_json::from_str(&refusal).expect("refusal is JSON");
+        assert_eq!(parsed["error"]["code"], INVALID_PARAMS);
+        assert_eq!(parsed["error"]["message"], "resources/read requires a uri");
+        assert!(matches!(
+            classify_str(
+                "{\"id\":4,\"jsonrpc\":\"2.0\",\"method\":\"resources/read\",\"params\":{\"uri\":\"ui://bacchetta/device-inventory\"}}"
+            ),
+            Classified::Forward
+        ));
+        assert!(matches!(
+            classify_str("{\"jsonrpc\":\"2.0\",\"method\":\"resources/read\",\"params\":{}}"),
+            Classified::Drop
+        ));
     }
 
     #[test]

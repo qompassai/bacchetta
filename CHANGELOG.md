@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.0 — 2026-12-09
+
+MCP Apps surface (SEP-1865, `io.modelcontextprotocol/ui`): the
+server advertises the Apps extension, enables resources, and
+serves one read-only surface — the device inventory board at
+`ui://bacchetta/device-inventory`, rendered at read time from
+the live inventory (device list, declared diagnostics /
+package-list capabilities, and a pure gate-check verdict per
+device; a resource read never touches a platform backend) and
+linked from the `bacchetta_device_list` tool definition. The
+era guard now shape-validates `resources/read` (a uri-less read
+is refused at the guard with `-32602`). Additive only:
+`bacchetta_device_list`'s text result is byte-identical with
+and without the extension, proven by the two-session protocol
+proof in `tests/apps.rs`. Version moves in lockstep across the
+root package, the three member crates, both `server.json`
+fields and the agent card. Development register (SemVer 0.x).
+Crates.io and MCP Registry republication are separate
+Owner-authorized acts and have NOT been performed for 0.3.0.
+
 ## 0.2.0 — 2026-12-02
 
 Version-surface sync and metadata fix, no behaviour change: the root

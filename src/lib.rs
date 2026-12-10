@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod apns;
+pub mod app;
 pub mod approval;
 pub mod backend;
 pub mod capability;

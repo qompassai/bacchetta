@@ -267,7 +267,15 @@ pub fn tool_definitions() -> Vec<Tool> {
             let Value::Object(input_map) = spec.input else {
                 unreachable!("catalog input schemas are objects");
             };
-            Tool::new(spec.name, spec.description, input_map).with_annotations(spec.annotations)
+            let mut tool = Tool::new(spec.name, spec.description, input_map)
+                .with_annotations(spec.annotations);
+            // The Apps link (SEP-1865): the inventory board is
+            // linked from the definition of the tool whose data
+            // it renders, exactly where hosts read it.
+            if spec.name == "bacchetta_device_list" {
+                tool.meta = Some(crate::app::tool_ui_meta());
+            }
+            tool
         })
         .collect()
 }

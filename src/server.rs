@@ -24,8 +24,10 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    InitializeResult, ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ExtensionCapabilities,
+    Implementation, InitializeResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
+    ProtocolVersion, ReadResourceRequestParams, ReadResourceResult, ResourceContents,
+    ServerCapabilities,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
@@ -33,6 +35,7 @@ use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
 use crate::apns::{self, ApnsConfig, PushRequest, PushTransportKind};
+use crate::app;
 use crate::approval::{self, ApprovalKey};
 use crate::backend::Backends;
 use crate::capability::{Capability, DeviceRecord, Enrollment, Platform};
@@ -51,6 +54,13 @@ fn text_result(value: &Value, is_error: bool) -> CallToolResult {
     } else {
         CallToolResult::success(content)
     }
+}
+
+fn result_json_value(result: &CallToolResult) -> Value {
+    let Some(ContentBlock::Text(text)) = result.content.first() else {
+        return json!({});
+    };
+    serde_json::from_str(&text.text).unwrap_or_else(|_| json!({}))
 }
 
 fn typed_error(code: &str, message: &str) -> CallToolResult {
@@ -168,6 +178,36 @@ impl BacchettaServer {
             Kind::Read => self.read_tool(name, args).await,
             Kind::Mutation(action) => self.mutation(action, args).await,
         }
+    }
+
+    /// The Apps board snapshot: the `bacchetta_device_list`
+    /// result plus, per device, a pure `bacchetta_gate_check`
+    /// verdict for `package_install` with no approval. Bound:
+    /// a resource read never touches a platform backend — both
+    /// calls resolve from the store and the pure gate only.
+    async fn board_snapshot(&self) -> Value {
+        let inventory =
+            result_json_value(&self.call_tool("bacchetta_device_list", &json!({})).await);
+        let mut devices = Vec::new();
+        if let Some(list) = inventory.get("devices").and_then(Value::as_array) {
+            for device in list {
+                let id = device
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let gate = result_json_value(
+                    &self
+                        .call_tool(
+                            "bacchetta_gate_check",
+                            &json!({"action": "package_install", "device_id": id}),
+                        )
+                        .await,
+                );
+                devices.push(json!({"record": device.clone(), "gate": gate}));
+            }
+        }
+        json!({"inventory": inventory, "devices": devices})
     }
 
     async fn gate_check(&self, args: &Value) -> CallToolResult {
@@ -617,7 +657,14 @@ impl ServerHandler for BacchettaServer {
         server_info.version = env!("CARGO_PKG_VERSION").to_string();
         let mut info = InitializeResult::default();
         info.protocol_version = ProtocolVersion::V_2026_07_28;
-        info.capabilities = ServerCapabilities::builder().enable_tools().build();
+        let mut capabilities = ServerCapabilities::builder()
+            .enable_tools()
+            .enable_resources()
+            .build();
+        let mut extensions = ExtensionCapabilities::new();
+        extensions.insert(app::UI_EXTENSION_ID.to_string(), app::extension_settings());
+        capabilities.extensions = Some(extensions);
+        info.capabilities = capabilities;
         info.server_info = server_info;
         info
     }
@@ -635,6 +682,41 @@ impl ServerHandler for BacchettaServer {
             tools: catalog::tool_definitions(),
             ..Default::default()
         })
+    }
+
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        Ok(ListResourcesResult {
+            resources: vec![app::board_resource()],
+            ..Default::default()
+        })
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<rmcp::model::ReadResourceResponse, ErrorData> {
+        if request.uri != app::BOARD_URI {
+            return Err(ErrorData::invalid_params(
+                format!("unknown resource: {}", request.uri),
+                None,
+            ));
+        }
+        let snapshot = self.board_snapshot().await;
+        let html = app::render_board(&snapshot);
+        Ok(
+            ReadResourceResult::new(vec![ResourceContents::TextResourceContents {
+                uri: app::BOARD_URI.to_string(),
+                mime_type: Some(app::APP_MIME_TYPE.to_string()),
+                text: html,
+                meta: Some(app::resource_ui_meta()),
+            }])
+            .into(),
+        )
     }
 
     async fn call_tool(
