@@ -1,4 +1,7 @@
 # Changelog
+## Unreleased
+
+- Fleet shape cure (2026-12-11): agent card invocation now names the installed member `/opt/bacchetta/bin/bacchetta` (was `~/.local/bin/bacchetta`); README gains the fleet header-kit badges (License, crates.io, MCP Registry); fleet `rust-toolchain.toml` pin added (nightly-2026-10-30); LICENSE normalised to the canonical Apache-2.0 text (one missing leading blank line restored; holder unchanged, Qompass AI). No code change.
 
 ## 0.2.0 — 2026-12-02
 

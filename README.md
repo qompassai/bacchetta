@@ -1,6 +1,9 @@
 # Bacchetta
 
 mcp-name: ai.qompass/bacchetta
+<a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License: Apache 2.0"></a>
+<a href="https://crates.io/crates/bacchetta"><img src="https://img.shields.io/crates/v/bacchetta.svg" alt="crates.io"></a>
+<a href="https://registry.modelcontextprotocol.io/v0/servers/ai.qompass%2Fbacchetta/versions"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fregistry.modelcontextprotocol.io%2Fv0%2Fservers%2Fai.qompass%252Fbacchetta%2Fversions&query=%24.servers%5B0%5D.server.version&label=MCP%20Registry" alt="MCP Registry"></a>
 Qompass AI's remote device provisioning MCP server — the boatswain
 for the household fleet: one surface that inventories devices,
 collects their diagnostics, and (only ever through an
