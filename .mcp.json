@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "bacchetta": {
+      "command": "/opt/bacchetta/bin/bacchetta",
+      "args": []
+    }
+  }
+}
