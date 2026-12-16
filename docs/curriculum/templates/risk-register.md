@@ -8,8 +8,8 @@ event → vulnerability → likelihood → impact → risk). Every
 High/Critical gets a response plan and a date. "Accept" requires
 a named leadership sign-off. This register is the risk management
 plan's backlog; the audit calendar (Module 01) tracks it
-quarterly. The `bacchetta-curriculum` MCP reads this table —
-keep the header row verbatim.
+quarterly. The bacchetta server's `bacchetta_curriculum_risks`
+tool reads this table — keep the header row verbatim.
 
 | ID | Asset | Threat source → event | Vulnerability / predisposing condition | Existing safeguards | Likelihood (init × success) | Impact | Risk | Response (mitigate/accept/transfer/avoid) | Owner | Due | Status |
 |---|---|---|---|---|---|---|---|---|---|---|---|

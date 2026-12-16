@@ -8,7 +8,7 @@ readme = "README.md"
 description = "Qompass remote device provisioning MCP: diagnostics and operator-gated package management for Android, Windows, and iOS (full MDM)."
 
 [workspace]
-members = [".", "crates/bacchetta-ui-core", "crates/bacchetta-tui", "crates/bacchetta-gui", "crates/bacchetta-curriculum"]
+members = [".", "crates/bacchetta-ui-core", "crates/bacchetta-tui", "crates/bacchetta-gui"]
 resolver = "2"
 
 [dependencies]

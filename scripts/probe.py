@@ -1,14 +1,21 @@
 #!/usr/bin/env python3
 """Live probe of the bacchetta binary: modern-era discover, tools/list,
-the legacy-initialize refusal, and the gate's behaviour end to end.
+the legacy-initialize refusal, the gate's behaviour end to end, and
+the curriculum artefact tools over a fixture built from the repo's
+own templates and task packs.
 Fleet probe shape: every request carries params._meta with the
 2026-07-28 protocol version."""
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
-BIN = "/home/phaedrus/.GH/Qompass/bacchetta/target/debug/bacchetta"
+BIN = os.environ.get(
+    "BACCHETTA_BIN", "/home/phaedrus/.GH/Qompass/bacchetta/target/debug/bacchetta"
+)
 META = {
     "io.modelcontextprotocol/protocolVersion": "2026-07-28",
     "io.modelcontextprotocol/clientCapabilities": {},
@@ -22,14 +29,37 @@ def check(name, ok, detail=""):
     print(f"{'PASS' if ok else 'FAIL'}  {name}  {detail}")
 
 
+def build_curriculum_fixture():
+    """A curriculum artefact root built from the repo's own
+    templates + task packs, plus one partial evidence directory
+    (report + remediation tracker present; charter and closure
+    memo missing)."""
+    repo = Path(__file__).resolve().parent.parent
+    docs = repo / "docs" / "curriculum"
+    fixture = Path(tempfile.mkdtemp(prefix="bacchetta-curriculum-fixture-"))
+    shutil.copy(docs / "templates" / "audit-calendar.md", fixture)
+    shutil.copy(docs / "templates" / "risk-register.md", fixture)
+    tasks_dir = fixture / "tasks"
+    tasks_dir.mkdir()
+    for pack in sorted((docs / "tasks").glob("*.md")):
+        shutil.copy(pack, tasks_dir)
+    pen = fixture / "evidence" / "pen-test-quarterly"
+    pen.mkdir(parents=True)
+    (pen / "report.md").write_text("# Pen test report\n")
+    (pen / "remediation-tracker.md").write_text("# Remediation tracker\n")
+    return str(fixture)
+
+
 def main():
     home = tempfile.mkdtemp(prefix="bacchetta-probe-")
+    fixture = build_curriculum_fixture()
     proc = subprocess.Popen(
         [BIN],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        env={"PATH": "/usr/bin:/bin", "BACCHETTA_HOME": home},
+        env={"PATH": "/usr/bin:/bin", "BACCHETTA_HOME": home,
+             "BACCHETTA_CURRICULUM_ROOT": fixture},
         text=True,
     )
     responses = {}
@@ -68,21 +98,25 @@ def main():
           result.get("supportedVersions") == ["2026-07-28"],
           str(result.get("supportedVersions")))
     server_info = result.get("_meta", {}).get("io.modelcontextprotocol/serverInfo", {})
-    check("discover serverInfo is bacchetta 0.1.0",
-          server_info.get("name") == "bacchetta" and server_info.get("version") == "0.1.0",
+    check("discover serverInfo is bacchetta 0.2.0",
+          server_info.get("name") == "bacchetta" and server_info.get("version") == "0.2.0",
           json.dumps(server_info))
 
     tools = responses.get(2, {}).get("result", {}).get("tools", [])
-    check("tools/list returns 12 tools", len(tools) == 12, f"got {len(tools)}")
+    check("tools/list returns 16 tools", len(tools) == 16, f"got {len(tools)}")
     names = {t.get("name") for t in tools}
     check("mdm group present",
           {"bacchetta_mdm_enrollment_profile", "bacchetta_mdm_queue", "bacchetta_mdm_send_push"} <= names,
           str(sorted(n for n in names if "mdm" in n)))
+    check("curriculum group present",
+          {"bacchetta_curriculum_obligations", "bacchetta_curriculum_risks",
+           "bacchetta_curriculum_evidence", "bacchetta_curriculum_tasks"} <= names,
+          str(sorted(n for n in names if "curriculum" in n)))
     check("every tool annotated",
           all(t.get("annotations", {}).get("readOnlyHint") is not None for t in tools))
     check("every inputSchema has properties",
           all("properties" in t.get("inputSchema", {}) for t in tools))
-    payload = json.dumps(tools)
+    payload = json.dumps(tools, separators=(",", ":"))
     check("tools/list payload within 2500-token budget",
           len(payload) // 4 <= 2500, f"~{len(payload) // 4} tokens")
 
@@ -195,6 +229,43 @@ def main():
           body.get("decision") == "deny" and body.get("code") == "capability_not_declared",
           json.dumps(body)[:160])
 
+    # 14-18. the curriculum artefact tools over the fixture root
+    for call_id, tool, arguments in [
+        (14, "bacchetta_curriculum_obligations", {}),
+        (15, "bacchetta_curriculum_risks", {}),
+        (16, "bacchetta_curriculum_risks", {"min_risk": "High"}),
+        (17, "bacchetta_curriculum_evidence", {}),
+        (18, "bacchetta_curriculum_tasks", {}),
+    ]:
+        send({"jsonrpc": "2.0", "id": call_id, "method": "tools/call",
+              "params": {"name": tool, "arguments": arguments, "_meta": META}})
+        read_until({call_id})
+    body, is_err = tool_body(14)
+    check("curriculum obligations reads the template calendar (8 rows)",
+          not is_err and len(body.get("obligations", [])) == 8,
+          json.dumps(body)[:160])
+    body, is_err = tool_body(15)
+    check("curriculum risks counts the example row as High",
+          not is_err and body.get("counts", {}).get("by_risk", {}).get("High") == 1
+          and len(body.get("rows", [])) == 1,
+          json.dumps(body)[:160])
+    body, is_err = tool_body(16)
+    rows = body.get("rows", [])
+    check("curriculum risks High filter returns R-01",
+          not is_err and len(rows) == 1 and rows[0].get("id") == "R-01",
+          json.dumps(body)[:160])
+    body, is_err = tool_body(17)
+    check("curriculum evidence: pen-test 2 present / 2 missing",
+          not is_err and body.get("counts") == {"complete": 0, "total": 1}
+          and len(body.get("obligations", [{}])[0].get("present", [])) == 2
+          and len(body.get("obligations", [{}])[0].get("missing", [])) == 2,
+          json.dumps(body)[:160])
+    body, is_err = tool_body(18)
+    check("curriculum tasks: 10 packs / 72 items",
+          not is_err and len(body.get("packs", [])) == 10
+          and body.get("totals", {}).get("total") == 72,
+          json.dumps(body)[:160])
+
     proc.stdin.close()
     try:
         proc.wait(timeout=10)
@@ -202,6 +273,52 @@ def main():
     except subprocess.TimeoutExpired:
         check("server exits cleanly on stdin EOF", False, "still running 10s after EOF")
         proc.kill()
+
+    # 19. a non-directory curriculum root: the server still starts
+    # (the device surface is unaffected) and the curriculum tools
+    # refuse in-band with the typed error — never zeroes.
+    home2 = tempfile.mkdtemp(prefix="bacchetta-probe-noroot-")
+    proc2 = subprocess.Popen(
+        [BIN],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env={"PATH": "/usr/bin:/bin", "BACCHETTA_HOME": home2,
+             "BACCHETTA_CURRICULUM_ROOT": "/definitely/not/a/directory"},
+        text=True,
+    )
+    proc2.stdin.write(json.dumps(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+         "params": {"name": "bacchetta_curriculum_obligations",
+                    "arguments": {}, "_meta": META}}) + "\n")
+    proc2.stdin.flush()
+    refusal = {}
+    for _ in range(40):
+        line = proc2.stdout.readline()
+        if not line:
+            break
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if msg.get("id") == 1:
+            refusal = msg
+            break
+    content = refusal.get("result", {}).get("content", [])
+    refusal_body = json.loads(content[0]["text"]) if content else {}
+    check("curriculum tools refuse a non-directory root in-band",
+          refusal.get("result", {}).get("isError") is True
+          and refusal_body.get("error", {}).get("code") == "curriculum_root_unavailable",
+          json.dumps(refusal)[:160])
+    proc2.stdin.close()
+    try:
+        proc2.wait(timeout=10)
+        check("no-root session also exits cleanly", proc2.returncode == 0,
+              f"rc={proc2.returncode}")
+    except subprocess.TimeoutExpired:
+        check("no-root session also exits cleanly", False, "still running 10s after EOF")
+        proc2.kill()
+
     failed = [c for c in checks if not c[1]]
     print(f"\n{len(checks) - len(failed)}/{len(checks)} probe checks passed")
     sys.exit(1 if failed else 0)

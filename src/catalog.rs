@@ -1,10 +1,13 @@
 //! The declared tool surface. Schemas and annotations are born
 //! with the tools (Tiger Style MCP Rules 3 and 5): every input
 //! schema is an object with an explicit `properties` key, and
-//! every tool declares its access hints. The surface is 12
-//! tools in 6 role-shaped groups — well inside the 25-tool
+//! every tool declares its access hints. The surface is 16
+//! tools in 7 role-shaped groups — well inside the 25-tool
 //! budget. Stage 1 adds the `mdm` group: the enrollment-profile
 //! generator, the command-queue readback, and the APNs wake.
+//! The `curriculum` group was folded in from the short-lived
+//! `bacchetta-curriculum` crate (Owner ruling 2026-12-15: no
+//! separate curriculum server).
 //!
 //! No `outputSchema` is published at Stage 0: backend results
 //! carry platform output whose shape is not yet stable, and a
@@ -253,6 +256,56 @@ pub fn specs() -> Vec<ToolSpec> {
             annotations: read_ann(),
             kind: Kind::GateCheck,
         },
+        ToolSpec {
+            name: "bacchetta_curriculum_obligations",
+            group: "curriculum",
+            description: "Audit calendar: obligations and state: overdue, due_soon, scheduled, undated.",
+            input: obj_schema(
+                &[
+                    (
+                        "as_of",
+                        json!({"type": "string"}),
+                    ),
+                    (
+                        "window_days",
+                        json!({"type": "integer"}),
+                    ),
+                ],
+                &[],
+            ),
+            annotations: read_ann(),
+            kind: Kind::Read,
+        },
+        ToolSpec {
+            name: "bacchetta_curriculum_risks",
+            group: "curriculum",
+            description: "Risk register: counts by level/status plus rows; filters optional.",
+            input: obj_schema(
+                &[
+                    ("min_risk", json!({"type": "string"})),
+                    ("status", json!({"type": "string"})),
+                ],
+                &[],
+            ),
+            annotations: read_ann(),
+            kind: Kind::Read,
+        },
+        ToolSpec {
+            name: "bacchetta_curriculum_evidence",
+            group: "curriculum",
+            description: "Evidence tree: per obligation, charter/report/remediation/closure presence.",
+            input: obj_schema(&[], &[]),
+            annotations: read_ann(),
+            kind: Kind::Read,
+        },
+        ToolSpec {
+            name: "bacchetta_curriculum_tasks",
+            group: "curriculum",
+            description: "Task packs: checkbox totals; optional module filter.",
+            input: obj_schema(&[("module", json!({"type": "integer"}))], &[]),
+            annotations: read_ann(),
+            kind: Kind::Read,
+        },
     ]
 }
 
@@ -277,13 +330,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn surface_is_twelve_tools_uniquely_named_and_prefixed() {
+    fn surface_is_sixteen_tools_uniquely_named_and_prefixed() {
         let all = specs();
-        assert_eq!(all.len(), 12);
+        assert_eq!(all.len(), 16);
         let mut names: Vec<&str> = all.iter().map(|s| s.name).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 12);
+        assert_eq!(names.len(), 16);
         assert!(names.iter().all(|n| n.starts_with("bacchetta_")));
     }
 
@@ -328,13 +381,14 @@ mod tests {
     }
 
     #[test]
-    fn groups_are_the_six_declared() {
+    fn groups_are_the_seven_declared() {
         let mut groups: Vec<&str> = specs().iter().map(|s| s.group).collect();
         groups.sort_unstable();
         groups.dedup();
         assert_eq!(
             groups,
             [
+                "curriculum",
                 "diagnostics",
                 "gate",
                 "inventory",

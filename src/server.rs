@@ -15,6 +15,11 @@
 //! 4. An unknown name returns `unknown tool` as an `isError`
 //!    result — an execution failure, never a protocol error
 //!    (Tiger Style MCP Rule 6).
+//! 5. Curriculum reads (group `curriculum`) resolve the
+//!    configured artefact root and run the pure dispatch in
+//!    `curriculum`. A root that is not a directory answers a
+//!    typed `curriculum_root_unavailable` error — the tools
+//!    never serve an empty artefact set.
 //!
 //! Modern era only: the era guard (see `guard`) owns the stdio
 //! front door, and `supported_protocol_versions` pins this
@@ -38,6 +43,7 @@ use crate::backend::Backends;
 use crate::capability::{Capability, DeviceRecord, Enrollment, Platform};
 use crate::catalog::{self, Kind};
 use crate::config::MdmConfig;
+use crate::curriculum::ArtefactRoot;
 use crate::gate::{self, Action, Approval, ApprovalPolicy, Decision};
 use crate::mdmstate::MdmState;
 use crate::profile;
@@ -147,15 +153,23 @@ pub struct BacchettaServer {
     store: Arc<Mutex<Store>>,
     backends: Arc<Backends>,
     mdm: MdmRuntime,
+    artefacts: ArtefactRoot,
 }
 
 impl BacchettaServer {
     pub fn new(store: Store) -> BacchettaServer {
+        BacchettaServer::with_artefact_root(store, ArtefactRoot::resolve(None))
+    }
+
+    /// As `new`, with the curriculum artefact root resolved from
+    /// an explicit override (the binary's `--root`).
+    pub fn with_artefact_root(store: Store, artefacts: ArtefactRoot) -> BacchettaServer {
         let home = store.home_dir();
         BacchettaServer {
             store: Arc::new(Mutex::new(store)),
             backends: Arc::new(Backends::new(home.clone())),
             mdm: MdmRuntime::new(home),
+            artefacts,
         }
     }
 
@@ -311,7 +325,29 @@ impl BacchettaServer {
                     Err(e) => text_result(&e.to_json(), true),
                 }
             }
+            "bacchetta_curriculum_obligations"
+            | "bacchetta_curriculum_risks"
+            | "bacchetta_curriculum_evidence"
+            | "bacchetta_curriculum_tasks" => self.curriculum_tool(name, args),
             _ => text_result(&json!({"error": "unknown tool"}), true),
+        }
+    }
+
+    /// The curriculum artefact reads: pure dispatch over the
+    /// artefact root (see `curriculum`). Argument and artefact
+    /// failures both answer in-band in the host's typed-error
+    /// dialect; success payloads are the standalone server's,
+    /// unchanged.
+    fn curriculum_tool(&self, wire_name: &str, args: &Value) -> CallToolResult {
+        let root = match self.artefacts.require() {
+            Ok(root) => root,
+            Err(message) => return typed_error("curriculum_root_unavailable", &message),
+        };
+        let short = wire_name.strip_prefix("bacchetta_").unwrap_or(wire_name);
+        match crate::curriculum::call_tool(root, short, args) {
+            Ok(value) => text_result(&value, false),
+            Err(crate::curriculum::CallError::Args(e)) => typed_error("invalid_argument", &e.0),
+            Err(crate::curriculum::CallError::Tool(e)) => typed_error("artefact", &e.0),
         }
     }
 

@@ -13,6 +13,7 @@ pub mod backend;
 pub mod capability;
 pub mod catalog;
 pub mod config;
+pub mod curriculum;
 pub mod gate;
 pub mod guard;
 pub mod mdm;

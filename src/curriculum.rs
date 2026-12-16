@@ -1,11 +1,12 @@
-//! bacchetta-curriculum — a read-only MCP over the curriculum's
-//! own artefacts.
+//! The curriculum artefact tools, folded into the bacchetta
+//! server (Owner ruling 2026-12-15: no separate
+//! `bacchetta-curriculum` server; the tools live in the host).
 //!
 //! The bacchetta curriculum (see `docs/curriculum/`) works through
 //! four living artefacts: the audit calendar (Module 01), the
 //! risk register (Module 02), the evidence tree (Modules 01/03),
-//! and the per-module task packs. This server reads instances of
-//! those artefacts from one root directory and answers the
+//! and the per-module task packs. These tools read instances of
+//! those artefacts from one root directory and answer the
 //! questions the workflows actually ask: what is overdue, what
 //! are the open Highs, which obligation is missing its closure
 //! memo, how far through Module 10 are we.
@@ -28,12 +29,15 @@
 //! names, checkbox lines, directory listings — with hard caps on
 //! file count, row count, and file size, so a malformed artefact
 //! degrades to an honest error, never a hang or a panic.
-
-#![forbid(unsafe_code)]
-
-pub mod catalog;
-pub mod guard;
-pub mod server;
+//!
+//! The host's era guard owns the stdio front door and the host's
+//! catalog declares these tools (group `curriculum`, wire names
+//! `bacchetta_curriculum_*`); this module is only the pure
+//! dispatch over the artefact files. Root resolution keeps the
+//! standalone server's precedence (`--root`, then
+//! `$BACCHETTA_CURRICULUM_ROOT`, then `./curriculum-artefacts`);
+//! a root that is not a directory makes the tools refuse in-band
+//! (see `ArtefactRoot`) rather than answer from an empty set.
 
 use std::path::{Path, PathBuf};
 
@@ -68,6 +72,56 @@ fn args_err(message: impl Into<String>) -> CallError {
 
 fn tool_err(message: impl Into<String>) -> CallError {
     CallError::Tool(ToolError(message.into()))
+}
+
+// ---------------------------------------------------------------------
+// The artefact root: resolved once at server construction. The
+// standalone server refused to *start* against a non-directory
+// root; the folded tools refuse *in-band* instead — the host
+// server carries an unrelated device surface that a missing
+// curriculum root must not take down, and answering from an
+// empty artefact set is the failure the refusal exists to
+// prevent.
+
+/// Environment variable naming the artefact root when no
+/// explicit root is given.
+pub const ROOT_ENV: &str = "BACCHETTA_CURRICULUM_ROOT";
+
+/// The resolved artefact root and whether it is servable.
+#[derive(Clone, Debug)]
+pub struct ArtefactRoot {
+    path: PathBuf,
+    available: bool,
+}
+
+impl ArtefactRoot {
+    /// Precedence: an explicit root (the host's `--root`), then
+    /// `$BACCHETTA_CURRICULUM_ROOT`, then `./curriculum-artefacts`
+    /// — the standalone server's order, unchanged.
+    pub fn resolve(explicit: Option<PathBuf>) -> ArtefactRoot {
+        let path = explicit
+            .or_else(|| {
+                std::env::var_os(ROOT_ENV)
+                    .filter(|v| !v.is_empty())
+                    .map(PathBuf::from)
+            })
+            .unwrap_or_else(|| PathBuf::from("curriculum-artefacts"));
+        let available = path.is_dir();
+        ArtefactRoot { path, available }
+    }
+
+    /// The root to read from, or the refusal message: the tools
+    /// never serve an empty artefact set.
+    pub fn require(&self) -> Result<&Path, String> {
+        if self.available {
+            Ok(&self.path)
+        } else {
+            Err(format!(
+                "curriculum artefact root {:?} is not a directory; refusing to serve an empty artefact set (set --root or ${ROOT_ENV})",
+                self.path
+            ))
+        }
+    }
 }
 
 // ---------------------------------------------------------------------
@@ -250,9 +304,11 @@ fn read_artefact(root: &Path, name: &str) -> Result<String, CallError> {
 }
 
 // ---------------------------------------------------------------------
-// Tool dispatch. Unknown tools and malformed arguments are
-// ArgsError (protocol errors); missing artefacts are ToolError
-// (in-band results). This split is the fleet's error law.
+// Tool dispatch, over the short (unprefixed) names; the host
+// server strips its `bacchetta_` wire prefix before calling.
+// Unknown tools and malformed arguments are ArgsError; missing
+// artefacts are ToolError. The host maps both onto its own
+// in-band typed-error dialect (see `server.rs`).
 
 pub fn call_tool(root: &Path, name: &str, args: &Value) -> CallResult {
     match name {
@@ -555,7 +611,7 @@ mod tests {
 
     fn root_with(files: &[(&str, &str)]) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "bacchetta-curriculum-test-{}-{}",
+            "bacchetta-curr-test-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -568,6 +624,22 @@ mod tests {
             std::fs::write(path, body).unwrap();
         }
         dir
+    }
+
+    #[test]
+    fn artefact_root_refuses_a_non_directory() {
+        let root = ArtefactRoot::resolve(Some(PathBuf::from(
+            "/definitely/not/a/real/directory",
+        )));
+        let err = root.require().expect_err("a non-directory must refuse");
+        assert!(err.contains("is not a directory"), "{err}");
+    }
+
+    #[test]
+    fn artefact_root_accepts_a_directory() {
+        let dir = root_with(&[("audit-calendar.md", CALENDAR)]);
+        let root = ArtefactRoot::resolve(Some(dir));
+        assert!(root.require().is_ok());
     }
 
     #[test]

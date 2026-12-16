@@ -19,6 +19,11 @@
 //!   about and ignored). The inventory lives at
 //!   `$BACCHETTA_HOME/inventory.json`, defaulting to
 //!   `~/.local/share/bacchetta/inventory.json`.
+//! - `bacchetta --root <dir>` — serve the curriculum artefact
+//!   tools from <dir> instead of `$BACCHETTA_CURRICULUM_ROOT`
+//!   or `./curriculum-artefacts`. A root that is not a directory
+//!   makes the curriculum tools refuse in-band; the device
+//!   surface is unaffected.
 //! - `bacchetta mdm-serve` — the MDM HTTPS server (check-in,
 //!   command channel, SCEP, profile download).
 //! - `bacchetta ca-init` — create the local SCEP CA under the home.
@@ -34,6 +39,7 @@ use std::sync::Arc;
 
 use bacchetta::approval::{self, ApprovalKey, DEFAULT_TTL_SECONDS, MAX_TTL_SECONDS};
 use bacchetta::config::MdmConfig;
+use bacchetta::curriculum::ArtefactRoot;
 use bacchetta::gate::Action;
 use bacchetta::mdmhttp;
 use bacchetta::scep::LocalCa;
@@ -186,7 +192,7 @@ fn approve_cmd(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-async fn run() -> std::io::Result<()> {
+async fn run(root_override: Option<PathBuf>) -> std::io::Result<()> {
     let store_path = store::Store::path_from_env()
         .map_err(|e| std::io::Error::other(format!("{}: {}", e.code, e.message)))?;
     let store = store::Store::load(store_path)
@@ -197,7 +203,8 @@ async fn run() -> std::io::Result<()> {
     let (client_read, client_write) = tokio::io::split(client_side);
     let stdout: guard::SharedStdout = Arc::new(Mutex::new(tokio::io::stdout()));
 
-    let handler = server::BacchettaServer::new(store);
+    let handler =
+        server::BacchettaServer::with_artefact_root(store, ArtefactRoot::resolve(root_override));
     let serve = tokio::spawn(async move {
         let transport = AsyncRwTransport::new_server(server_read, server_write);
         match handler.serve(transport).await {
@@ -236,7 +243,28 @@ fn main() -> ExitCode {
         Some("approve") => return approve_cmd(&args[1..]),
         _ => {}
     }
-    for arg in &args {
+    // `--root <dir>` is the curriculum artefact root override;
+    // it is the one flag the server path consumes. A dangling
+    // `--root` is a hard error, not a warn-and-ignore: silently
+    // serving a different root than the operator named is the
+    // plausible-wrong-answer failure.
+    let mut root_override: Option<PathBuf> = None;
+    let mut rest: Vec<String> = Vec::new();
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        if arg == "--root" {
+            match it.next() {
+                Some(value) => root_override = Some(PathBuf::from(value)),
+                None => {
+                    eprintln!("bacchetta: --root requires a directory argument");
+                    return ExitCode::FAILURE;
+                }
+            }
+        } else {
+            rest.push(arg.clone());
+        }
+    }
+    for arg in &rest {
         eprintln!("bacchetta: ignoring unknown arg {arg}");
     }
     let runtime = match tokio::runtime::Builder::new_multi_thread()
@@ -250,7 +278,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match runtime.block_on(run()) {
+    match runtime.block_on(run(root_override)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("bacchetta: serve loop ended: {e}");
