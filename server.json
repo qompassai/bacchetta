@@ -7,9 +7,9 @@
         "packages": "omitted: nothing is published yet. Package entries are added at publication, when the published artifact exists and its hash can be recorded truthfully."
       },
       "ai.qompass/bacchetta/generated-from": {
-        "date": "2026-12-15",
-        "generator": "gunsmith 0.8.0",
-        "sourceCommit": "89f5807"
+        "date": "2026-12-16",
+        "generator": "gunsmith 0.12.0",
+        "sourceCommit": "db91348"
       },
       "ai.qompass/identity": {
         "about": "https://qompass.ai/about",
@@ -29,7 +29,7 @@
       "transport": {
         "type": "stdio"
       },
-      "version": "0.2.1"
+      "version": "0.2.0"
     }
   ],
   "repository": {
