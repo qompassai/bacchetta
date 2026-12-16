@@ -33,11 +33,13 @@
 //! The host's era guard owns the stdio front door and the host's
 //! catalog declares these tools (group `curriculum`, wire names
 //! `bacchetta_curriculum_*`); this module is only the pure
-//! dispatch over the artefact files. Root resolution keeps the
-//! standalone server's precedence (`--root`, then
-//! `$BACCHETTA_CURRICULUM_ROOT`, then `./curriculum-artefacts`);
-//! a root that is not a directory makes the tools refuse in-band
-//! (see `ArtefactRoot`) rather than answer from an empty set.
+//! dispatch over the artefact files. Root resolution follows
+//! xdg-standard/1 §1: `--root`, then `$BACCHETTA_CURRICULUM_ROOT`,
+//! then the config file's `curriculum_root`, then the compiled
+//! default under the member's data home (see `default_root`) —
+//! never the process CWD. A root that is not a
+//! directory makes the tools refuse in-band (see `ArtefactRoot`)
+//! rather than answer from an empty set.
 
 use std::path::{Path, PathBuf};
 
@@ -87,6 +89,12 @@ fn tool_err(message: impl Into<String>) -> CallError {
 /// explicit root is given.
 pub const ROOT_ENV: &str = "BACCHETTA_CURRICULUM_ROOT";
 
+/// The systemd directory declaration a system-mode launcher
+/// sets (`StateDirectory=`): when present, the member is in
+/// system mode for its data of record and the declared path is
+/// the data home (xdg-standard/1 §2.2, step 2).
+const STATE_DIRECTORY_ENV: &str = "STATE_DIRECTORY";
+
 /// The resolved artefact root and whether it is servable.
 #[derive(Clone, Debug)]
 pub struct ArtefactRoot {
@@ -95,10 +103,13 @@ pub struct ArtefactRoot {
 }
 
 impl ArtefactRoot {
-    /// Precedence: an explicit root (the host's `--root`), then
-    /// `$BACCHETTA_CURRICULUM_ROOT`, then the config file's
-    /// `curriculum_root`, then `./curriculum-artefacts`
-    /// — the standalone server's order, extended by one layer.
+    /// Precedence (xdg-standard/1 §1): an explicit root (the
+    /// host's `--root`), then `$BACCHETTA_CURRICULUM_ROOT`, then
+    /// the config file's `curriculum_root`, then the compiled
+    /// default under the member's data home (see
+    /// `default_root`). The CWD is never a resolution step; when
+    /// no step yields a path the root is empty and `require`
+    /// refuses in-band.
     pub fn resolve(explicit: Option<PathBuf>) -> ArtefactRoot {
         let path = explicit
             .or_else(|| {
@@ -115,7 +126,8 @@ impl ArtefactRoot {
                     .ok()
                     .and_then(|f| f.curriculum_root.clone())
             })
-            .unwrap_or_else(|| PathBuf::from("curriculum-artefacts"));
+            .or_else(default_root)
+            .unwrap_or_default();
         let available = path.is_dir();
         ArtefactRoot { path, available }
     }
@@ -125,6 +137,11 @@ impl ArtefactRoot {
     pub fn require(&self) -> Result<&Path, String> {
         if self.available {
             Ok(&self.path)
+        } else if self.path.as_os_str().is_empty() {
+            Err(format!(
+                "curriculum artefact root could not be resolved: no --root, ${ROOT_ENV}, ${}, ${STATE_DIRECTORY_ENV}, $XDG_DATA_HOME, or $HOME is set; refusing to serve an empty artefact set",
+                crate::store::ENV_HOME
+            ))
         } else {
             Err(format!(
                 "curriculum artefact root {:?} is not a directory; refusing to serve an empty artefact set (set --root or ${ROOT_ENV})",
@@ -132,6 +149,54 @@ impl ArtefactRoot {
             ))
         }
     }
+}
+
+/// The compiled default artefact root:
+/// `<data home>/curriculum-artefacts`, with the data home
+/// resolved per xdg-standard/1 §1–§2 by `default_root_from`.
+fn default_root() -> Option<PathBuf> {
+    default_root_from(|name| std::env::var_os(name))
+}
+
+/// The resolution behind `default_root`, over an injected
+/// environment lookup so the order is testable without touching
+/// the process environment:
+///
+/// 1. `$BACCHETTA_HOME` — the member's home override (the
+///    store's home of record; the artefacts live beside the
+///    inventory they are served alongside);
+/// 2. the first absolute entry of `$STATE_DIRECTORY` — a
+///    system launcher's declaration (system-mode data of
+///    record rides the state directory);
+/// 3. `$XDG_DATA_HOME/bacchetta` — absolute values only; the
+///    XDG spec ignores relative ones;
+/// 4. `$HOME/.local/share/bacchetta` — the user-mode default
+///    base.
+///
+/// `None` when no step yields a path. The process CWD and the
+/// install tree are never resolution steps (§1): a member
+/// that cannot resolve a data home refuses rather than scatter.
+fn default_root_from(get: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    if let Some(home) = get(crate::store::ENV_HOME).filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(home).join("curriculum-artefacts"));
+    }
+    if let Some(dir) = get(STATE_DIRECTORY_ENV)
+        .filter(|v| !v.is_empty())
+        .and_then(|v| v.to_string_lossy().split(':').next().map(PathBuf::from))
+        .filter(|p| p.is_absolute())
+    {
+        return Some(dir.join("curriculum-artefacts"));
+    }
+    if let Some(xdg) = get("XDG_DATA_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    {
+        return Some(xdg.join("bacchetta").join("curriculum-artefacts"));
+    }
+    get("HOME")
+        .filter(|v| !v.is_empty())
+        .map(|home| PathBuf::from(home).join(".local/share/bacchetta/curriculum-artefacts"))
 }
 
 // ---------------------------------------------------------------------
@@ -238,7 +303,9 @@ fn split_row(line: &str) -> Vec<String> {
     let line = line.trim();
     let line = line.strip_prefix('|').unwrap_or(line);
     let line = line.strip_suffix('|').unwrap_or(line);
-    line.split('|').map(|cell| cell.trim().to_string()).collect()
+    line.split('|')
+        .map(|cell| cell.trim().to_string())
+        .collect()
 }
 
 fn is_separator_row(line: &str) -> bool {
@@ -293,17 +360,13 @@ fn column_index(header: &[String], name: &str) -> Option<usize> {
 }
 
 fn cell(row: &[String], index: Option<usize>) -> String {
-    index
-        .and_then(|i| row.get(i))
-        .cloned()
-        .unwrap_or_default()
+    index.and_then(|i| row.get(i)).cloned().unwrap_or_default()
 }
 
 fn read_artefact(root: &Path, name: &str) -> Result<String, CallError> {
     let path = root.join(name);
-    let metadata = std::fs::metadata(&path).map_err(|e| {
-        tool_err(format!("cannot read artefact {name} at {path:?}: {e}"))
-    })?;
+    let metadata = std::fs::metadata(&path)
+        .map_err(|e| tool_err(format!("cannot read artefact {name} at {path:?}: {e}")))?;
     if metadata.len() > MAX_FILE_BYTES {
         return Err(tool_err(format!(
             "artefact {name} exceeds the {MAX_FILE_BYTES}-byte cap"
@@ -508,9 +571,8 @@ const EVIDENCE_KINDS: [(&str, &[&str]); 4] = [
 
 fn evidence(root: &Path) -> CallResult {
     let dir: PathBuf = root.join("evidence");
-    let entries = std::fs::read_dir(&dir).map_err(|e| {
-        tool_err(format!("cannot read evidence tree at {dir:?}: {e}"))
-    })?;
+    let entries = std::fs::read_dir(&dir)
+        .map_err(|e| tool_err(format!("cannot read evidence tree at {dir:?}: {e}")))?;
     let mut obligations = Vec::new();
     let mut complete = 0u32;
     for entry in entries.take(MAX_FILES) {
@@ -559,8 +621,7 @@ fn tasks(root: &Path, args: &Value) -> CallResult {
         Some(Value::Number(n)) => Some(
             n.as_u64()
                 .filter(|v| *v <= 99)
-                .ok_or_else(|| args_err("module must be an integer in 0..=99"))?
-                as u32,
+                .ok_or_else(|| args_err("module must be an integer in 0..=99"))? as u32,
         ),
         Some(_) => return Err(args_err("module must be an integer")),
     };
@@ -579,7 +640,10 @@ fn tasks(root: &Path, args: &Value) -> CallResult {
     let mut packs = Vec::new();
     let (mut total_all, mut done_all) = (0u32, 0u32);
     for path in paths {
-        let text = read_artefact(root, &format!("tasks/{}", path.file_name().unwrap().to_string_lossy()))?;
+        let text = read_artefact(
+            root,
+            &format!("tasks/{}", path.file_name().unwrap().to_string_lossy()),
+        )?;
         let module = text
             .lines()
             .find_map(|l| l.strip_prefix("module:"))
@@ -638,9 +702,7 @@ mod tests {
 
     #[test]
     fn artefact_root_refuses_a_non_directory() {
-        let root = ArtefactRoot::resolve(Some(PathBuf::from(
-            "/definitely/not/a/real/directory",
-        )));
+        let root = ArtefactRoot::resolve(Some(PathBuf::from("/definitely/not/a/real/directory")));
         let err = root.require().expect_err("a non-directory must refuse");
         assert!(err.contains("is not a directory"), "{err}");
     }
@@ -652,15 +714,100 @@ mod tests {
         assert!(root.require().is_ok());
     }
 
+    fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<std::ffi::OsString> {
+        let map: std::collections::HashMap<String, std::ffi::OsString> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), std::ffi::OsString::from(v)))
+            .collect();
+        move |name| map.get(name).cloned()
+    }
+
+    #[test]
+    fn default_root_prefers_bacchetta_home() {
+        let got = default_root_from(env_of(&[
+            (crate::store::ENV_HOME, "/srv/bacchetta"),
+            ("XDG_DATA_HOME", "/xdg/data"),
+            ("HOME", "/home/op"),
+        ]));
+        assert_eq!(
+            got,
+            Some(PathBuf::from("/srv/bacchetta/curriculum-artefacts"))
+        );
+    }
+
+    #[test]
+    fn default_root_uses_state_directory_declaration() {
+        let got = default_root_from(env_of(&[
+            (STATE_DIRECTORY_ENV, "/run/state/bacchetta:/other"),
+            ("XDG_DATA_HOME", "/xdg/data"),
+            ("HOME", "/home/op"),
+        ]));
+        assert_eq!(
+            got,
+            Some(PathBuf::from("/run/state/bacchetta/curriculum-artefacts"))
+        );
+    }
+
+    #[test]
+    fn default_root_uses_absolute_xdg_data_home() {
+        let got = default_root_from(env_of(&[
+            ("XDG_DATA_HOME", "/xdg/data"),
+            ("HOME", "/home/op"),
+        ]));
+        assert_eq!(
+            got,
+            Some(PathBuf::from("/xdg/data/bacchetta/curriculum-artefacts"))
+        );
+    }
+
+    #[test]
+    fn default_root_ignores_relative_xdg_data_home() {
+        let got = default_root_from(env_of(&[
+            ("XDG_DATA_HOME", "relative/data"),
+            ("HOME", "/home/op"),
+        ]));
+        assert_eq!(
+            got,
+            Some(PathBuf::from(
+                "/home/op/.local/share/bacchetta/curriculum-artefacts"
+            ))
+        );
+    }
+
+    #[test]
+    fn default_root_home_fallback() {
+        let got = default_root_from(env_of(&[("HOME", "/home/op")]));
+        assert_eq!(
+            got,
+            Some(PathBuf::from(
+                "/home/op/.local/share/bacchetta/curriculum-artefacts"
+            ))
+        );
+    }
+
+    #[test]
+    fn default_root_unresolved_without_any_home() {
+        assert_eq!(default_root_from(env_of(&[])), None);
+    }
+
     #[test]
     fn date_parse_and_arithmetic() {
         let d = Date::parse("2027-01-30").unwrap();
         assert_eq!(d.render(), "2027-01-30");
         assert_eq!(Date::parse("2027-02-31"), None);
         assert_eq!(Date::parse("30-01-2027"), None);
-        assert_eq!(Date::parse("2026-12-31").unwrap().add_months(3).render(), "2027-03-31");
-        assert_eq!(Date::parse("2027-01-31").unwrap().add_months(1).render(), "2027-02-28");
-        assert_eq!(Date::parse("2026-12-15").unwrap().add_months(12).render(), "2027-12-15");
+        assert_eq!(
+            Date::parse("2026-12-31").unwrap().add_months(3).render(),
+            "2027-03-31"
+        );
+        assert_eq!(
+            Date::parse("2027-01-31").unwrap().add_months(1).render(),
+            "2027-02-28"
+        );
+        assert_eq!(
+            Date::parse("2026-12-15").unwrap().add_months(12).render(),
+            "2027-12-15"
+        );
     }
 
     const CALENDAR: &str = "\

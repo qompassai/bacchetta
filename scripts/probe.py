@@ -98,8 +98,8 @@ def main():
           result.get("supportedVersions") == ["2026-07-28"],
           str(result.get("supportedVersions")))
     server_info = result.get("_meta", {}).get("io.modelcontextprotocol/serverInfo", {})
-    check("discover serverInfo is bacchetta 0.2.0",
-          server_info.get("name") == "bacchetta" and server_info.get("version") == "0.2.0",
+    check("discover serverInfo is bacchetta 0.2.1",
+          server_info.get("name") == "bacchetta" and server_info.get("version") == "0.2.1",
           json.dumps(server_info))
 
     tools = responses.get(2, {}).get("result", {}).get("tools", [])

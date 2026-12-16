@@ -30,8 +30,9 @@ The bacchetta server's `curriculum` tool group — folded in from
 the short-lived `bacchetta-curriculum` crate (Owner ruling
 2026-12-15: no separate server for the curriculum) — reads
 artefact instances, built from these templates, from one root
-directory (`--root`, `$BACCHETTA_CURRICULUM_ROOT`, or
-`./curriculum-artefacts`):
+directory (`--root`, `$BACCHETTA_CURRICULUM_ROOT`, or the
+default root under the data home —
+`~/.local/share/bacchetta/curriculum-artefacts`):
 
 ```text
 <root>/

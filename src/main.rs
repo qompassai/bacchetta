@@ -21,9 +21,11 @@
 //!   `~/.local/share/bacchetta/inventory.json`.
 //! - `bacchetta --root <dir>` — serve the curriculum artefact
 //!   tools from <dir> instead of `$BACCHETTA_CURRICULUM_ROOT`
-//!   or `./curriculum-artefacts`. A root that is not a directory
-//!   makes the curriculum tools refuse in-band; the device
-//!   surface is unaffected.
+//!   or the default root under the data home
+//!   (`$BACCHETTA_HOME/curriculum-artefacts`, else
+//!   `~/.local/share/bacchetta/curriculum-artefacts`). A root
+//!   that is not a directory makes the curriculum tools refuse
+//!   in-band; the device surface is unaffected.
 //! - `bacchetta mdm-serve` — the MDM HTTPS server (check-in,
 //!   command channel, SCEP, profile download).
 //! - `bacchetta ca-init` — create the local SCEP CA under the home.
