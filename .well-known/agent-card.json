@@ -7,7 +7,7 @@
           "generatedFrom": {
             "date": "2026-12-15",
             "generator": "gunsmith 0.8.0",
-            "sourceCommit": "2ba4250"
+            "sourceCommit": "89f5807"
           },
           "implementation": "rmcp",
           "interface": "mcp",
@@ -19,6 +19,10 @@
           },
           "registryName": "ai.qompass/bacchetta",
           "tools": [
+            "bacchetta_curriculum_evidence",
+            "bacchetta_curriculum_obligations",
+            "bacchetta_curriculum_risks",
+            "bacchetta_curriculum_tasks",
             "bacchetta_device_diagnostics",
             "bacchetta_device_get",
             "bacchetta_device_list",
@@ -61,6 +65,14 @@
       "tags": [
         "mcp"
       ]
+    },
+    {
+      "description": "bacchetta_curriculum_evidence: Evidence tree: per obligation, charter/report/remediation/closure presence; bacchetta_curriculum_obligations: Audit calendar: obligations and state: overdue, due_soon, scheduled, undated; bacchetta_curriculum_risks: Risk register: counts by level/status plus rows; filters optional; bacchetta_curriculum_tasks: Task packs: checkbox totals; optional module filter (bacchetta_curriculum_evidence, bacchetta_curriculum_obligations, bacchetta_curriculum_risks, bacchetta_curriculum_tasks).",
+      "id": "bacchetta-surface",
+      "name": "bacchetta surface",
+      "tags": [
+        "mcp"
+      ]
     }
   ],
   "supportedInterfaces": [
@@ -70,5 +82,5 @@
       "url": "/opt/bacchetta/bin/bacchetta"
     }
   ],
-  "version": "0.3.0"
+  "version": "0.2.0"
 }
