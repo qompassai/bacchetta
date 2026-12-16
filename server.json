@@ -6,6 +6,11 @@
         "agentCard": ".well-known/agent-card.json",
         "packages": "omitted: nothing is published yet. Package entries are added at publication, when the published artifact exists and its hash can be recorded truthfully."
       },
+      "ai.qompass/bacchetta/generated-from": {
+        "date": "2026-12-15",
+        "generator": "gunsmith 0.8.0",
+        "sourceCommit": "2ba4250"
+      },
       "ai.qompass/identity": {
         "about": "https://qompass.ai/about",
         "contact": "mailto:map@qompass.ai",
@@ -17,13 +22,6 @@
   },
   "description": "Remote device provisioning MCP: inventory, diagnostics, operator-gated installs, full iOS MDM.",
   "name": "ai.qompass/bacchetta",
-  "repository": {
-    "source": "github",
-    "url": "https://github.com/qompassai/bacchetta"
-  },
-  "title": "Bacchetta",
-  "version": "0.2.0",
-  "websiteUrl": "https://qompass.ai/solutions/bacchetta/",
   "packages": [
     {
       "identifier": "bacchetta",
@@ -33,5 +31,12 @@
       },
       "version": "0.2.0"
     }
-  ]
+  ],
+  "repository": {
+    "source": "github",
+    "url": "https://github.com/qompassai/bacchetta"
+  },
+  "title": "Bacchetta",
+  "version": "0.3.0",
+  "websiteUrl": "https://qompass.ai/solutions/bacchetta/"
 }
