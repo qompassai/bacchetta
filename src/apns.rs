@@ -359,7 +359,17 @@ impl PushTransport for PushTransportKind {
 /// Choose the transport for a deployment: the mock only when the
 /// operator explicitly asks for it in the environment.
 pub fn transport_from_env(home: &std::path::Path) -> PushTransportKind {
-    if std::env::var("BACCHETTA_MDM_PUSH_TRANSPORT").as_deref() == Ok("mock") {
+    let mock = std::env::var("BACCHETTA_MDM_PUSH_TRANSPORT")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .or_else(|| {
+            crate::config::file_config()
+                .ok()
+                .and_then(|f| f.push_transport.clone())
+        })
+        .as_deref()
+        == Some("mock");
+    if mock {
         PushTransportKind::Mock(MockTransport {
             log_path: Some(home.join("mock_push_log.jsonl")),
         })

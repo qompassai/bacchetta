@@ -46,8 +46,19 @@ pub struct Store {
 impl Store {
     /// Resolve the store path from the environment contract.
     pub fn path_from_env() -> Result<PathBuf, StoreError> {
-        if let Some(home) = std::env::var_os(ENV_HOME) {
+        if let Some(home) = std::env::var_os(ENV_HOME).filter(|v| !v.is_empty()) {
             return Ok(PathBuf::from(home).join("inventory.json"));
+        }
+        // The XDG config file's `home`, under the env var.
+        match crate::config::file_config() {
+            Ok(file) => {
+                if let Some(home) = &file.home {
+                    return Ok(home.join("inventory.json"));
+                }
+            }
+            Err(e) => {
+                return Err(StoreError::new(e.code, e.message));
+            }
         }
         let home = std::env::var_os("HOME").ok_or_else(|| {
             StoreError::new(

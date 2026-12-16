@@ -96,14 +96,24 @@ pub struct ArtefactRoot {
 
 impl ArtefactRoot {
     /// Precedence: an explicit root (the host's `--root`), then
-    /// `$BACCHETTA_CURRICULUM_ROOT`, then `./curriculum-artefacts`
-    /// — the standalone server's order, unchanged.
+    /// `$BACCHETTA_CURRICULUM_ROOT`, then the config file's
+    /// `curriculum_root`, then `./curriculum-artefacts`
+    /// — the standalone server's order, extended by one layer.
     pub fn resolve(explicit: Option<PathBuf>) -> ArtefactRoot {
         let path = explicit
             .or_else(|| {
                 std::env::var_os(ROOT_ENV)
                     .filter(|v| !v.is_empty())
                     .map(PathBuf::from)
+            })
+            .or_else(|| {
+                // The XDG config file's `curriculum_root`, under
+                // the flag and the env var. A file that failed to
+                // load degrades to the default here; the store
+                // and MDM paths surface that error properly.
+                crate::config::file_config()
+                    .ok()
+                    .and_then(|f| f.curriculum_root.clone())
             })
             .unwrap_or_else(|| PathBuf::from("curriculum-artefacts"));
         let available = path.is_dir();
