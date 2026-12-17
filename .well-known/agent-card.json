@@ -6,8 +6,8 @@
         "params": {
           "generatedFrom": {
             "date": "2026-12-16",
-            "generator": "gunsmith 0.12.0",
-            "sourceCommit": "db91348"
+            "generator": "gunsmith 0.13.0",
+            "sourceCommit": "7c3a8af"
           },
           "implementation": "rmcp",
           "interface": "mcp",
@@ -34,7 +34,16 @@
             "bacchetta_mdm_send_push",
             "bacchetta_package_install",
             "bacchetta_package_list",
-            "bacchetta_package_update"
+            "bacchetta_package_update",
+            "bacchetta_registry_alerts",
+            "bacchetta_registry_asset",
+            "bacchetta_registry_assets",
+            "bacchetta_registry_define",
+            "bacchetta_registry_enroll",
+            "bacchetta_registry_issue",
+            "bacchetta_registry_lifecycle",
+            "bacchetta_registry_return",
+            "bacchetta_registry_transfer"
           ]
         },
         "required": false,
@@ -68,6 +77,14 @@
     },
     {
       "description": "bacchetta_curriculum_evidence: Evidence tree: per obligation, charter/report/remediation/closure presence; bacchetta_curriculum_obligations: Audit calendar: obligations and state: overdue, due_soon, scheduled, undated; bacchetta_curriculum_risks: Risk register: counts by level/status plus rows; filters optional; bacchetta_curriculum_tasks: Task packs: checkbox totals; optional module filter (bacchetta_curriculum_evidence, bacchetta_curriculum_obligations, bacchetta_curriculum_risks, bacchetta_curriculum_tasks).",
+      "id": "bacchetta-surface",
+      "name": "bacchetta surface",
+      "tags": [
+        "mcp"
+      ]
+    },
+    {
+      "description": "bacchetta_registry_alerts: Date-driven registry alerts: licence, seat, warranty, and certificate expiries plus overdue custody, as of `as_of` (default today) within `window_days` (default 30); bacchetta_registry_asset: Fetch one registry asset by key: record, model/category, current custody, and the append-only event log (bounded by `limit`) with its chain verification; bacchetta_registry_assets: List registry records: assets (default `view`) with lifecycle and current holder, or licences with their seats, or kits with member states; bacchetta_registry_define: Define registry vocabulary — a category (with its fieldset), model, licence, or kit — per `kind` and the `definition` object; bacchetta_registry_enroll: Enroll an asset under a cert-fingerprint or asset-tag key; bacchetta_registry_issue: Issue custody: one asset (`asset_key`), a whole kit as one act (`kit_id`), or a licence seat (`licence_id` + `seat_id`), to a holder; bacchetta_registry_lifecycle: Move an asset through its lifecycle: `snapshot` (enrolled → ready), `maintain_start` / `maintain_end`, or `retire` (terminal; an issued asset must be returned first); bacchetta_registry_return: Return custody: one asset (`asset_key`), a whole kit as one act (`kit_id`), or release a licence seat (`licence_id` + `seat_id`); bacchetta_registry_transfer: Transfer an issued asset's custody to a new holder, optionally resetting the expected return date (bacchetta_registry_alerts, bacchetta_registry_asset, bacchetta_registry_assets, bacchetta_registry_define, bacchetta_registry_enroll, bacchetta_registry_issue, bacchetta_registry_lifecycle, bacchetta_registry_return, bacchetta_registry_transfer).",
       "id": "bacchetta-surface",
       "name": "bacchetta surface",
       "tags": [
