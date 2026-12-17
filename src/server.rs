@@ -20,6 +20,13 @@
 //!    `curriculum`. A root that is not a directory answers a
 //!    typed `curriculum_root_unavailable` error — the tools
 //!    never serve an empty artefact set.
+//! 6. Registry tools (group `registry`) dispatch to the pure
+//!    `registry` core over the `registrystore` file beside the
+//!    inventory. Mutations pass through `gate::decide` first,
+//!    with no device in scope; an allow builds the `Acceptance`
+//!    the core stores as the act's audit record. A registry
+//!    that failed to load answers `registry_unavailable` —
+//!    never a panic, never a silent reset.
 //!
 //! Modern era only: the era guard (see `guard`) owns the stdio
 //! front door, and `supported_protocol_versions` pins this
@@ -47,6 +54,7 @@ use crate::curriculum::ArtefactRoot;
 use crate::gate::{self, Action, Approval, ApprovalPolicy, Decision};
 use crate::mdmstate::MdmState;
 use crate::profile;
+use crate::registrystore::RegistryStore;
 use crate::scep::LocalCa;
 use crate::store::Store;
 
@@ -72,6 +80,416 @@ fn now_unix() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+/// The current UTC instant as an ISO 8601 string, for registry
+/// event timestamps. Built from the crate's civil-date type so
+/// the registry core itself stays clock-free.
+fn now_iso() -> String {
+    let secs = now_unix();
+    let days = secs.div_euclid(86_400) as i64;
+    let tod = secs.rem_euclid(86_400);
+    let date = crate::curriculum::Date::from_days(days);
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+        date.year,
+        date.month,
+        date.day,
+        tod / 3600,
+        (tod / 60) % 60,
+        tod % 60
+    )
+}
+
+fn today_rendered() -> String {
+    let date = crate::curriculum::Date::today();
+    format!("{:04}-{:02}-{:02}", date.year, date.month, date.day)
+}
+
+fn req_str<'a>(args: &'a Value, name: &str) -> Result<&'a str, CallToolResult> {
+    str_arg(args, name)
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| {
+            typed_error(
+                "invalid_argument",
+                &format!("requires a non-empty `{name}`"),
+            )
+        })
+}
+
+fn core_err(e: crate::registry::RegistryError) -> CallToolResult {
+    typed_error(e.code, &e.message)
+}
+
+fn holder_arg(args: &Value) -> Result<crate::registry::Holder, CallToolResult> {
+    let kind_raw = req_str(args, "holder_kind")?;
+    let kind = crate::registry::HolderKind::parse(kind_raw).ok_or_else(|| {
+        typed_error(
+            "invalid_argument",
+            &format!("unknown holder_kind {kind_raw:?}"),
+        )
+    })?;
+    Ok(crate::registry::Holder {
+        kind,
+        id: req_str(args, "holder_id")?.to_string(),
+    })
+}
+
+fn acceptance_for(approval: &Approval, plan: String, at: &str) -> crate::registry::Acceptance {
+    crate::registry::Acceptance::new(
+        &approval.approved_by,
+        approval.note.as_deref(),
+        approval.verified,
+        plan,
+        at,
+    )
+}
+
+/// Apply one gated registry mutation to the pure core and
+/// render the affected record. Argument problems and core
+/// refusals both answer as typed in-band errors; nothing here
+/// persists — the caller saves after a successful apply.
+fn registry_apply(
+    registry: &mut crate::registry::Registry,
+    action: Action,
+    args: &Value,
+    approval: &Approval,
+    at: &str,
+) -> Result<Value, CallToolResult> {
+    use crate::registry as reg;
+    match action {
+        Action::RegistryDefine => {
+            let kind = req_str(args, "kind")?;
+            let Some(definition) = args.get("definition").filter(|d| d.is_object()) else {
+                return Err(typed_error(
+                    "invalid_argument",
+                    "registry_define requires a `definition` object",
+                ));
+            };
+            let id = req_str(definition, "id")?;
+            let acceptance = acceptance_for(approval, reg::plan_define(kind, id), at);
+            match kind {
+                "category" => {
+                    let mut fields = Vec::new();
+                    if let Some(raw_fields) = definition.get("fields").and_then(Value::as_array) {
+                        for raw in raw_fields {
+                            let Some(name) = raw.get("name").and_then(Value::as_str) else {
+                                return Err(typed_error(
+                                    "invalid_argument",
+                                    "each fieldset field requires a `name`",
+                                ));
+                            };
+                            let kind_raw =
+                                raw.get("kind").and_then(Value::as_str).unwrap_or("text");
+                            let Some(field_kind) = reg::FieldKind::parse(kind_raw) else {
+                                return Err(typed_error(
+                                    "invalid_argument",
+                                    &format!("unknown field kind {kind_raw:?}"),
+                                ));
+                            };
+                            let required = raw
+                                .get("required")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false);
+                            fields.push(reg::FieldSpec {
+                                name: name.to_string(),
+                                kind: field_kind,
+                                required,
+                            });
+                        }
+                    }
+                    let category = reg::Category {
+                        id: id.to_string(),
+                        name: req_str(definition, "name")?.to_string(),
+                        fields,
+                    };
+                    registry
+                        .define_category(category, &acceptance, at)
+                        .map_err(core_err)?;
+                    Ok(
+                        serde_json::to_value(registry.category(id).expect("just defined"))
+                            .expect("serializes"),
+                    )
+                }
+                "model" => {
+                    let model = reg::Model {
+                        id: id.to_string(),
+                        name: req_str(definition, "name")?.to_string(),
+                        category_id: req_str(definition, "category_id")?.to_string(),
+                        manufacturer: str_arg(definition, "manufacturer").map(str::to_string),
+                    };
+                    registry
+                        .define_model(model, &acceptance, at)
+                        .map_err(core_err)?;
+                    Ok(
+                        serde_json::to_value(registry.model(id).expect("just defined"))
+                            .expect("serializes"),
+                    )
+                }
+                "licence" => {
+                    let Some(seat_count) = definition.get("seat_count").and_then(Value::as_u64)
+                    else {
+                        return Err(typed_error(
+                            "invalid_argument",
+                            "licence definition requires an integer `seat_count`",
+                        ));
+                    };
+                    let Ok(seat_count) = u32::try_from(seat_count) else {
+                        return Err(typed_error("invalid_argument", "seat_count is too large"));
+                    };
+                    let licence = reg::Licence {
+                        id: id.to_string(),
+                        name: req_str(definition, "name")?.to_string(),
+                        vendor: str_arg(definition, "vendor").map(str::to_string),
+                        seat_count,
+                        expires_on: str_arg(definition, "expires_on").map(str::to_string),
+                    };
+                    registry
+                        .define_licence(licence, &acceptance, at)
+                        .map_err(core_err)?;
+                    Ok(reg::licence_json(
+                        registry,
+                        registry.licence(id).expect("just defined"),
+                    ))
+                }
+                "kit" => {
+                    let Some(raw_members) = definition.get("member_keys").and_then(Value::as_array)
+                    else {
+                        return Err(typed_error(
+                            "invalid_argument",
+                            "kit definition requires a `member_keys` array",
+                        ));
+                    };
+                    let mut member_keys = Vec::new();
+                    for raw in raw_members {
+                        let Some(key) = raw.as_str() else {
+                            return Err(typed_error(
+                                "invalid_argument",
+                                "kit member_keys must be strings",
+                            ));
+                        };
+                        member_keys.push(key.to_string());
+                    }
+                    let kit = reg::Kit {
+                        id: id.to_string(),
+                        name: req_str(definition, "name")?.to_string(),
+                        member_keys,
+                    };
+                    registry
+                        .define_kit(kit, &acceptance, at)
+                        .map_err(core_err)?;
+                    Ok(reg::kit_json(
+                        registry,
+                        registry.kit(id).expect("just defined"),
+                    ))
+                }
+                other => Err(typed_error(
+                    "invalid_argument",
+                    &format!("unknown define kind {other:?}"),
+                )),
+            }
+        }
+        Action::RegistryEnroll => {
+            let key = req_str(args, "key")?;
+            let kind_raw = req_str(args, "key_kind")?;
+            let Some(key_kind) = reg::KeyKind::parse(kind_raw) else {
+                return Err(typed_error(
+                    "invalid_argument",
+                    &format!("unknown key_kind {kind_raw:?}"),
+                ));
+            };
+            let fields = match args.get("fields") {
+                None => serde_json::Map::new(),
+                Some(Value::Object(map)) => map.clone(),
+                Some(_) => {
+                    return Err(typed_error(
+                        "invalid_argument",
+                        "`fields` must be an object",
+                    ));
+                }
+            };
+            let asset = reg::Asset {
+                key: key.to_string(),
+                key_kind,
+                label: req_str(args, "label")?.to_string(),
+                model_id: str_arg(args, "model_id").map(str::to_string),
+                status: reg::Lifecycle::Enrolled,
+                location: str_arg(args, "location").map(str::to_string),
+                fields,
+                enrolled_on: today_rendered(),
+                warranty_until: str_arg(args, "warranty_until").map(str::to_string),
+                cert_expires_on: str_arg(args, "cert_expires_on").map(str::to_string),
+            };
+            let acceptance = acceptance_for(approval, reg::plan_enroll(key), at);
+            registry
+                .enroll_asset(asset, &acceptance, at)
+                .map_err(core_err)?;
+            Ok(reg::asset_json(
+                registry,
+                registry.asset(key).expect("just enrolled"),
+            ))
+        }
+        Action::CustodyIssue => {
+            let holder = holder_arg(args)?;
+            if let Some(licence_id) = str_arg(args, "licence_id") {
+                let seat_id = req_str(args, "seat_id")?;
+                let acceptance = acceptance_for(
+                    approval,
+                    reg::plan_assign_seat(licence_id, seat_id, &holder),
+                    at,
+                );
+                registry
+                    .assign_seat(
+                        licence_id,
+                        seat_id,
+                        holder,
+                        str_arg(args, "expires_on"),
+                        &acceptance,
+                        at,
+                    )
+                    .map_err(core_err)?;
+                Ok(reg::licence_json(
+                    registry,
+                    registry
+                        .licence(licence_id)
+                        .expect("licence checked by core"),
+                ))
+            } else if let Some(kit_id) = str_arg(args, "kit_id") {
+                let Some(kit) = registry.kit(kit_id).cloned() else {
+                    return Err(typed_error(
+                        "kit_not_found",
+                        &format!("no kit with id {kit_id}"),
+                    ));
+                };
+                let acceptance = acceptance_for(
+                    approval,
+                    reg::plan_issue_kit(&kit, &holder, str_arg(args, "expected_return")),
+                    at,
+                );
+                registry
+                    .issue_kit(
+                        kit_id,
+                        holder,
+                        str_arg(args, "expected_return"),
+                        &acceptance,
+                        at,
+                    )
+                    .map_err(core_err)?;
+                Ok(reg::kit_json(
+                    registry,
+                    registry.kit(kit_id).expect("kit checked above"),
+                ))
+            } else {
+                let key = req_str(args, "asset_key")?;
+                let acceptance = acceptance_for(
+                    approval,
+                    reg::plan_issue_asset(key, &holder, str_arg(args, "expected_return")),
+                    at,
+                );
+                registry
+                    .issue_asset(
+                        key,
+                        holder,
+                        str_arg(args, "expected_return"),
+                        &acceptance,
+                        at,
+                    )
+                    .map_err(core_err)?;
+                Ok(reg::asset_json(
+                    registry,
+                    registry.asset(key).expect("asset checked by core"),
+                ))
+            }
+        }
+        Action::CustodyReturn => {
+            if let Some(licence_id) = str_arg(args, "licence_id") {
+                let seat_id = req_str(args, "seat_id")?;
+                let acceptance =
+                    acceptance_for(approval, reg::plan_release_seat(licence_id, seat_id), at);
+                registry
+                    .release_seat(licence_id, seat_id, &acceptance, at)
+                    .map_err(core_err)?;
+                Ok(reg::licence_json(
+                    registry,
+                    registry
+                        .licence(licence_id)
+                        .expect("licence checked by core"),
+                ))
+            } else if let Some(kit_id) = str_arg(args, "kit_id") {
+                if registry.kit(kit_id).is_none() {
+                    return Err(typed_error(
+                        "kit_not_found",
+                        &format!("no kit with id {kit_id}"),
+                    ));
+                }
+                let acceptance = acceptance_for(approval, reg::plan_return_kit(kit_id), at);
+                registry
+                    .return_kit(kit_id, &acceptance, at)
+                    .map_err(core_err)?;
+                Ok(reg::kit_json(
+                    registry,
+                    registry.kit(kit_id).expect("kit checked above"),
+                ))
+            } else {
+                let key = req_str(args, "asset_key")?;
+                let acceptance = acceptance_for(approval, reg::plan_return_asset(key), at);
+                registry
+                    .return_asset(key, &acceptance, at)
+                    .map_err(core_err)?;
+                Ok(reg::asset_json(
+                    registry,
+                    registry.asset(key).expect("asset checked by core"),
+                ))
+            }
+        }
+        Action::CustodyTransfer => {
+            let key = req_str(args, "asset_key")?;
+            let holder = holder_arg(args)?;
+            let Some(from) = registry.custody_of(key).map(|c| c.holder.clone()) else {
+                return Err(typed_error(
+                    "asset_not_issued",
+                    &format!("asset {key} is not in custody"),
+                ));
+            };
+            let acceptance = acceptance_for(approval, reg::plan_transfer(key, &from, &holder), at);
+            registry
+                .transfer_asset(
+                    key,
+                    holder,
+                    str_arg(args, "expected_return"),
+                    &acceptance,
+                    at,
+                )
+                .map_err(core_err)?;
+            Ok(reg::asset_json(
+                registry,
+                registry.asset(key).expect("asset checked by core"),
+            ))
+        }
+        Action::RegistryLifecycle => {
+            let key = req_str(args, "key")?;
+            let transition = req_str(args, "transition")?;
+            let acceptance = acceptance_for(approval, reg::plan_lifecycle(key, transition), at);
+            let result = match transition {
+                "snapshot" => registry.record_snapshot(key, &acceptance, at),
+                "maintain_start" => registry.maintain(key, true, &acceptance, at),
+                "maintain_end" => registry.maintain(key, false, &acceptance, at),
+                "retire" => registry.retire(key, &acceptance, at),
+                other => {
+                    return Err(typed_error(
+                        "invalid_argument",
+                        &format!("unknown transition {other:?}"),
+                    ));
+                }
+            };
+            result.map_err(core_err)?;
+            Ok(reg::asset_json(
+                registry,
+                registry.asset(key).expect("asset checked by core"),
+            ))
+        }
+        _ => Err(typed_error("invalid_action", "not a registry action")),
+    }
 }
 
 /// The Stage 1 MDM runtime the MCP process shares with the
@@ -154,6 +572,8 @@ pub struct BacchettaServer {
     backends: Arc<Backends>,
     mdm: MdmRuntime,
     artefacts: ArtefactRoot,
+    registry: Arc<Mutex<Option<RegistryStore>>>,
+    registry_error: Option<String>,
 }
 
 impl BacchettaServer {
@@ -165,11 +585,22 @@ impl BacchettaServer {
     /// an explicit override (the binary's `--root`).
     pub fn with_artefact_root(store: Store, artefacts: ArtefactRoot) -> BacchettaServer {
         let home = store.home_dir();
+        // The registry loads beside the inventory. A load
+        // failure is recorded, not hidden: the registry tools
+        // then refuse in-band with `registry_unavailable` (the
+        // curriculum-root precedent), and nothing is reset.
+        let (registry, registry_error) =
+            match RegistryStore::load(RegistryStore::path_in_home(&home)) {
+                Ok(store) => (Some(store), None),
+                Err(e) => (None, Some(format!("{}: {}", e.code, e.message))),
+            };
         BacchettaServer {
             store: Arc::new(Mutex::new(store)),
             backends: Arc::new(Backends::new(home.clone())),
             mdm: MdmRuntime::new(home),
             artefacts,
+            registry: Arc::new(Mutex::new(registry)),
+            registry_error,
         }
     }
 
@@ -228,8 +659,204 @@ impl BacchettaServer {
         text_result(&verdict.to_json(action, approval.as_ref()), false)
     }
 
+    /// The registry reads: ungated, over the registry store.
+    async fn registry_read(&self, name: &str, args: &Value) -> CallToolResult {
+        use crate::registry as reg;
+        let guard = self.registry.lock().await;
+        let Some(store) = guard.as_ref() else {
+            return typed_error(
+                "registry_unavailable",
+                self.registry_error
+                    .as_deref()
+                    .unwrap_or("registry failed to load"),
+            );
+        };
+        let registry = &store.registry;
+        match name {
+            "bacchetta_registry_assets" => {
+                let view = str_arg(args, "view").unwrap_or("assets");
+                let limit = args
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(50)
+                    .clamp(1, 256) as usize;
+                match view {
+                    "assets" => {
+                        let status = match str_arg(args, "status") {
+                            Some(raw) => match reg::Lifecycle::parse(raw) {
+                                Some(s) => Some(s),
+                                None => {
+                                    return typed_error(
+                                        "invalid_argument",
+                                        &format!("unknown lifecycle status {raw:?}"),
+                                    );
+                                }
+                            },
+                            None => None,
+                        };
+                        let all: Vec<&reg::Asset> = registry
+                            .assets
+                            .iter()
+                            .filter(|a| status.is_none_or(|s| a.status == s))
+                            .collect();
+                        let page: Vec<Value> = all
+                            .iter()
+                            .take(limit)
+                            .map(|a| reg::asset_json(registry, a))
+                            .collect();
+                        text_result(
+                            &json!({"view": "assets", "total": all.len(), "returned": page.len(), "assets": page}),
+                            false,
+                        )
+                    }
+                    "licences" => {
+                        let page: Vec<Value> = registry
+                            .licences
+                            .iter()
+                            .take(limit)
+                            .map(|l| reg::licence_json(registry, l))
+                            .collect();
+                        text_result(
+                            &json!({"view": "licences", "total": registry.licences.len(), "returned": page.len(), "licences": page}),
+                            false,
+                        )
+                    }
+                    "kits" => {
+                        let page: Vec<Value> = registry
+                            .kits
+                            .iter()
+                            .take(limit)
+                            .map(|k| reg::kit_json(registry, k))
+                            .collect();
+                        text_result(
+                            &json!({"view": "kits", "total": registry.kits.len(), "returned": page.len(), "kits": page}),
+                            false,
+                        )
+                    }
+                    other => typed_error(
+                        "invalid_argument",
+                        &format!("unknown registry view {other:?}"),
+                    ),
+                }
+            }
+            "bacchetta_registry_asset" => {
+                let Some(key) = str_arg(args, "key") else {
+                    return typed_error("invalid_argument", "registry_asset requires `key`");
+                };
+                let Some(asset) = registry.asset(key) else {
+                    return typed_error("asset_not_found", &format!("no asset with key {key}"));
+                };
+                let limit = args
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(50)
+                    .clamp(1, 256) as usize;
+                let mut view = reg::asset_json(registry, asset);
+                let events = registry.events_for(key);
+                let tail: Vec<Value> = events
+                    .iter()
+                    .rev()
+                    .take(limit)
+                    .rev()
+                    .map(|e| reg::event_json(e))
+                    .collect();
+                view["events"] = json!(tail);
+                view["events_total"] = json!(events.len());
+                view["chain_valid"] = json!(registry.verify_event_chain(key));
+                text_result(&view, false)
+            }
+            "bacchetta_registry_alerts" => {
+                let as_of = match str_arg(args, "as_of") {
+                    Some(raw) => match crate::curriculum::Date::parse(raw) {
+                        Some(d) => d,
+                        None => {
+                            return typed_error(
+                                "invalid_argument",
+                                &format!("as_of {raw:?} is not a yyyy-mm-dd date"),
+                            );
+                        }
+                    },
+                    None => crate::curriculum::Date::today(),
+                };
+                let window_days = match args.get("window_days") {
+                    None => 30,
+                    Some(v) => match v.as_i64() {
+                        Some(n) if (0..=3660).contains(&n) => n,
+                        _ => {
+                            return typed_error(
+                                "invalid_argument",
+                                "window_days must be an integer in 0..=3660",
+                            );
+                        }
+                    },
+                };
+                let found = reg::alerts(registry, as_of, window_days);
+                let rendered: Vec<Value> = found.iter().map(reg::alert_json).collect();
+                text_result(
+                    &json!({
+                        "as_of": format!("{:04}-{:02}-{:02}", as_of.year, as_of.month, as_of.day),
+                        "window_days": window_days,
+                        "alerts": rendered,
+                    }),
+                    false,
+                )
+            }
+            _ => text_result(&json!({"error": "unknown tool"}), true),
+        }
+    }
+
+    /// The registry mutations. The gate runs FIRST, exactly as
+    /// for device mutations; an allow builds the `Acceptance`
+    /// the core stores, applies the transition, and persists.
+    /// A denial — or a core refusal — changes nothing on disk.
+    async fn registry_mutation(&self, action: Action, args: &Value) -> CallToolResult {
+        let mut approval = Approval::from_args(args);
+        // The verified channel binds a token to its subject:
+        // for a registry act that is the asset key, kit id, or
+        // licence id the call names.
+        let subject = str_arg(args, "asset_key")
+            .or_else(|| str_arg(args, "kit_id"))
+            .or_else(|| str_arg(args, "licence_id"))
+            .or_else(|| str_arg(args, "key"));
+        if let Some(a) = &mut approval {
+            self.mdm.verify(action, subject, a);
+        }
+        let verdict = gate::decide_with_policy(action, None, approval.as_ref(), self.mdm.policy());
+        if let Decision::Deny { code, reason } = verdict {
+            return text_result(&json!({"error": {"code": code, "message": reason}}), true);
+        }
+        let Some(approval) = approval else {
+            // An allow without an approval cannot happen (the
+            // gate denies it); refuse rather than proceed.
+            return typed_error(
+                "operator_approval_required",
+                "the gate allowed without an approval on record",
+            );
+        };
+        let mut guard = self.registry.lock().await;
+        let Some(store) = guard.as_mut() else {
+            return typed_error(
+                "registry_unavailable",
+                self.registry_error
+                    .as_deref()
+                    .unwrap_or("registry failed to load"),
+            );
+        };
+        let at = now_iso();
+        match registry_apply(&mut store.registry, action, args, &approval, &at) {
+            Ok(value) => match store.save() {
+                Ok(()) => text_result(&value, false),
+                Err(e) => typed_error(e.code, &e.message),
+            },
+            Err(result) => result,
+        }
+    }
+
     async fn read_tool(&self, name: &str, args: &Value) -> CallToolResult {
         match name {
+            "bacchetta_registry_assets"
+            | "bacchetta_registry_asset"
+            | "bacchetta_registry_alerts" => return self.registry_read(name, args).await,
             "bacchetta_device_list" => {
                 let limit =
                     args.get("limit")
@@ -352,6 +979,17 @@ impl BacchettaServer {
     }
 
     async fn mutation(&self, action: Action, args: &Value) -> CallToolResult {
+        if matches!(
+            action,
+            Action::RegistryDefine
+                | Action::RegistryEnroll
+                | Action::CustodyIssue
+                | Action::CustodyReturn
+                | Action::CustodyTransfer
+                | Action::RegistryLifecycle
+        ) {
+            return self.registry_mutation(action, args).await;
+        }
         let mut approval = Approval::from_args(args);
         if action == Action::RegisterDevice {
             if let Some(a) = &mut approval {
@@ -402,6 +1040,14 @@ impl BacchettaServer {
             Action::Reboot => self.backends.reboot(&device).await,
             Action::RegisterDevice | Action::EnrollDevice | Action::PushWake => {
                 unreachable!("handled above")
+            }
+            Action::RegistryDefine
+            | Action::RegistryEnroll
+            | Action::CustodyIssue
+            | Action::CustodyReturn
+            | Action::CustodyTransfer
+            | Action::RegistryLifecycle => {
+                unreachable!("registry actions branch at the top of mutation()")
             }
         };
         match outcome {
@@ -959,5 +1605,162 @@ mod tests {
             .await;
         assert!(!ok.is_error.unwrap_or(false));
         assert_eq!(result_json(&ok)["enrollment"], "unenrolled");
+    }
+
+    const OP: &str = "op";
+
+    async fn registry_define_category(server: &BacchettaServer) {
+        let defined = server
+            .call_tool(
+                "bacchetta_registry_define",
+                &json!({"kind": "category",
+                        "definition": {"id": "laptop", "name": "Laptops",
+                                       "fields": [{"name": "serial", "kind": "text", "required": true}]},
+                        "operator_approval": {"approved_by": OP}}),
+            )
+            .await;
+        assert!(!defined.is_error.unwrap_or(false), "{defined:?}");
+    }
+
+    #[tokio::test]
+    async fn registry_flow_through_the_tools() {
+        let server = server_with(&[]);
+        registry_define_category(&server).await;
+        let model = server
+            .call_tool(
+                "bacchetta_registry_define",
+                &json!({"kind": "model",
+                        "definition": {"id": "x1", "name": "X1", "category_id": "laptop"},
+                        "operator_approval": {"approved_by": OP}}),
+            )
+            .await;
+        assert!(!model.is_error.unwrap_or(false));
+        let enrolled = server
+            .call_tool(
+                "bacchetta_registry_enroll",
+                &json!({"key": "TAG-1", "key_kind": "asset_tag", "label": "Bench laptop",
+                        "model_id": "x1", "fields": {"serial": "SN-1"},
+                        "operator_approval": {"approved_by": OP}}),
+            )
+            .await;
+        assert!(!enrolled.is_error.unwrap_or(false));
+        assert_eq!(result_json(&enrolled)["status"], "enrolled");
+        let snapped = server
+            .call_tool(
+                "bacchetta_registry_lifecycle",
+                &json!({"key": "TAG-1", "transition": "snapshot",
+                        "operator_approval": {"approved_by": OP}}),
+            )
+            .await;
+        assert_eq!(result_json(&snapped)["status"], "ready");
+        let issued = server
+            .call_tool(
+                "bacchetta_registry_issue",
+                &json!({"asset_key": "TAG-1", "holder_kind": "person", "holder_id": "ada",
+                        "expected_return": "2027-01-01",
+                        "operator_approval": {"approved_by": OP}}),
+            )
+            .await;
+        assert_eq!(result_json(&issued)["status"], "issued");
+        let read = server
+            .call_tool("bacchetta_registry_asset", &json!({"key": "TAG-1"}))
+            .await;
+        let body = result_json(&read);
+        assert_eq!(body["custody"]["holder"]["kind"], "person");
+        assert_eq!(body["custody"]["holder"]["id"], "ada");
+        assert_eq!(body["chain_valid"], true);
+        assert_eq!(body["events_total"], 3);
+        let returned = server
+            .call_tool(
+                "bacchetta_registry_return",
+                &json!({"asset_key": "TAG-1", "operator_approval": {"approved_by": OP}}),
+            )
+            .await;
+        assert_eq!(result_json(&returned)["status"], "ready");
+    }
+
+    #[tokio::test]
+    async fn registry_issue_without_approval_is_refused_and_changes_nothing() {
+        // Adversarial: the gate refuses before the core is
+        // touched, and the refusal leaves no trace in the log.
+        let server = server_with(&[]);
+        registry_define_category(&server).await;
+        let enrolled = server
+            .call_tool(
+                "bacchetta_registry_enroll",
+                &json!({"key": "TAG-9", "key_kind": "asset_tag", "label": "Spare",
+                        "operator_approval": {"approved_by": OP}}),
+            )
+            .await;
+        assert!(!enrolled.is_error.unwrap_or(false));
+        let denied = server
+            .call_tool(
+                "bacchetta_registry_issue",
+                &json!({"asset_key": "TAG-9", "holder_kind": "person", "holder_id": "ada"}),
+            )
+            .await;
+        assert!(denied.is_error.unwrap_or(false));
+        assert_eq!(
+            result_json(&denied)["error"]["code"],
+            "operator_approval_required"
+        );
+        let read = server
+            .call_tool("bacchetta_registry_asset", &json!({"key": "TAG-9"}))
+            .await;
+        let body = result_json(&read);
+        assert_eq!(body["status"], "enrolled");
+        assert_eq!(body["custody"], Value::Null);
+        assert_eq!(body["events_total"], 1);
+    }
+
+    #[tokio::test]
+    async fn registry_seat_flow_and_alerts_through_the_tools() {
+        let server = server_with(&[]);
+        let licence = server
+            .call_tool(
+                "bacchetta_registry_define",
+                &json!({"kind": "licence",
+                        "definition": {"id": "ide", "name": "IDE", "seat_count": 1,
+                                       "expires_on": "2026-12-20"},
+                        "operator_approval": {"approved_by": OP}}),
+            )
+            .await;
+        assert!(!licence.is_error.unwrap_or(false));
+        let assigned = server
+            .call_tool(
+                "bacchetta_registry_issue",
+                &json!({"licence_id": "ide", "seat_id": "seat-1", "holder_kind": "person",
+                        "holder_id": "ada", "operator_approval": {"approved_by": OP}}),
+            )
+            .await;
+        assert!(!assigned.is_error.unwrap_or(false));
+        assert_eq!(result_json(&assigned)["seats_assigned"], 1);
+        let alerts = server
+            .call_tool(
+                "bacchetta_registry_alerts",
+                &json!({"as_of": "2027-01-01", "window_days": 30}),
+            )
+            .await;
+        let body = result_json(&alerts);
+        assert_eq!(body["alerts"].as_array().map(Vec::len), Some(1));
+        assert_eq!(body["alerts"][0]["kind"], "licence_expiry");
+        assert_eq!(body["alerts"][0]["state"], "overdue");
+    }
+
+    #[tokio::test]
+    async fn gate_check_covers_the_registry_actions() {
+        let server = server_with(&[]);
+        let denied = server
+            .call_tool("bacchetta_gate_check", &json!({"action": "custody_issue"}))
+            .await;
+        assert_eq!(result_json(&denied)["code"], "operator_approval_required");
+        let allowed = server
+            .call_tool(
+                "bacchetta_gate_check",
+                &json!({"action": "custody_issue",
+                        "operator_approval": {"approved_by": OP}}),
+            )
+            .await;
+        assert_eq!(result_json(&allowed)["decision"], "allow");
     }
 }

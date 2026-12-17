@@ -28,6 +28,12 @@ pub enum Action {
     PackageUpdate,
     Reboot,
     PushWake,
+    RegistryDefine,
+    RegistryEnroll,
+    CustodyIssue,
+    CustodyReturn,
+    CustodyTransfer,
+    RegistryLifecycle,
 }
 
 impl Action {
@@ -39,6 +45,12 @@ impl Action {
             "package_update" => Some(Action::PackageUpdate),
             "reboot" => Some(Action::Reboot),
             "push_wake" => Some(Action::PushWake),
+            "registry_define" => Some(Action::RegistryDefine),
+            "registry_enroll" => Some(Action::RegistryEnroll),
+            "custody_issue" => Some(Action::CustodyIssue),
+            "custody_return" => Some(Action::CustodyReturn),
+            "custody_transfer" => Some(Action::CustodyTransfer),
+            "registry_lifecycle" => Some(Action::RegistryLifecycle),
             _ => None,
         }
     }
@@ -51,18 +63,35 @@ impl Action {
             Action::PackageUpdate => "package_update",
             Action::Reboot => "reboot",
             Action::PushWake => "push_wake",
+            Action::RegistryDefine => "registry_define",
+            Action::RegistryEnroll => "registry_enroll",
+            Action::CustodyIssue => "custody_issue",
+            Action::CustodyReturn => "custody_return",
+            Action::CustodyTransfer => "custody_transfer",
+            Action::RegistryLifecycle => "registry_lifecycle",
         }
     }
 
     /// The capability a device must declare for this action.
     /// Registration and enrollment-profile generation target the
     /// inventory itself, not a device's live surface, so they
-    /// need no device capability. A push wake asks the device to
-    /// check in — any enrolled device declares diagnostics, and
-    /// that is the floor the wake requires.
+    /// need no device capability. The registry actions target the
+    /// registry — assets may be tracked items with no live
+    /// surface at all — so they need none either; their guard is
+    /// the approval, and the registry core's own state machine.
+    /// A push wake asks the device to check in — any enrolled
+    /// device declares diagnostics, and that is the floor the
+    /// wake requires.
     pub fn required_capability(&self) -> Option<Capability> {
         match self {
-            Action::RegisterDevice | Action::EnrollDevice => None,
+            Action::RegisterDevice
+            | Action::EnrollDevice
+            | Action::RegistryDefine
+            | Action::RegistryEnroll
+            | Action::CustodyIssue
+            | Action::CustodyReturn
+            | Action::CustodyTransfer
+            | Action::RegistryLifecycle => None,
             Action::PackageInstall => Some(Capability::PackageInstall),
             Action::PackageUpdate => Some(Capability::PackageUpdate),
             Action::Reboot => Some(Capability::Reboot),
@@ -429,5 +458,82 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    const REGISTRY_ACTIONS: [Action; 6] = [
+        Action::RegistryDefine,
+        Action::RegistryEnroll,
+        Action::CustodyIssue,
+        Action::CustodyReturn,
+        Action::CustodyTransfer,
+        Action::RegistryLifecycle,
+    ];
+
+    #[test]
+    fn registry_actions_parse_and_bind() {
+        for action in REGISTRY_ACTIONS {
+            assert_eq!(Action::parse(action.as_str()), Some(action));
+            assert_eq!(action.required_capability(), None);
+        }
+        assert_eq!(Action::parse("custody_issue"), Some(Action::CustodyIssue));
+        assert_eq!(Action::parse("custody_teleport"), None);
+    }
+
+    #[test]
+    fn custody_mutation_without_approval_is_denied() {
+        // Adversarial: every registry mutation, custody first
+        // among them, refuses without an operator approval —
+        // there is no device to hide behind and no ambient path.
+        for action in REGISTRY_ACTIONS {
+            let verdict = decide(action, None, None);
+            assert!(
+                matches!(
+                    verdict,
+                    Decision::Deny {
+                        code: "operator_approval_required",
+                        ..
+                    }
+                ),
+                "{action:?} must require approval"
+            );
+        }
+    }
+
+    #[test]
+    fn registry_actions_allow_with_approval_and_no_device() {
+        for action in REGISTRY_ACTIONS {
+            assert!(
+                decide(action, None, Some(&approval())).is_allow(),
+                "{action:?} with approval must allow"
+            );
+            // The verified channel binds registry acts too: a
+            // merely presented approval is refused where the
+            // server holds an approval key.
+            let verdict = decide_with_policy(
+                action,
+                None,
+                Some(&approval()),
+                ApprovalPolicy::RequireVerified,
+            );
+            assert!(
+                matches!(
+                    verdict,
+                    Decision::Deny {
+                        code: "approval_not_verified",
+                        ..
+                    }
+                ),
+                "{action:?} must require a verified approval on a key-holding server"
+            );
+            assert!(
+                decide_with_policy(
+                    action,
+                    None,
+                    Some(&verified_approval()),
+                    ApprovalPolicy::RequireVerified,
+                )
+                .is_allow()
+            );
+        }
     }
 }

@@ -1,4 +1,41 @@
 # Changelog
+## 0.3.0 — 2026-12-16
+
+The registry core: a new `registry` tool group (9 tools, 25
+total) — the accountability layer over the inventory, built
+clean-room from the Snipe-IT domain model (domain model and
+workflows only; no Snipe-IT code, text, or schema — Snipe-IT
+is AGPL-3.0). Assets keyed by cert fingerprint or asset tag;
+models rolling up to categories with per-category fieldsets
+validated at enrollment; a lifecycle beside (never merged
+with) the cert states — enrolled → ready ⇄ issued, ready ⇄
+maintenance, → retired; custody as gated issue / return /
+transfer acts whose stored acceptance record is the gate's
+approval artefact (approver, verified flag, canonical plan,
+plan hash, timestamp); licences with assignable, expirable
+seats; kits issued and returned as one gated act; an
+append-only, hash-chained per-subject event log; and
+date-driven alerts (licence, seat, warranty, cert expiry,
+overdue custody). Six new gate actions (`registry_define`,
+`registry_enroll`, `custody_issue`, `custody_return`,
+`custody_transfer`, `registry_lifecycle`), all
+registry-internal: approval required, no device capability.
+State persists in `registry.json` beside `inventory.json`
+under the same home discipline; a corrupt file is an error,
+never a reset. The tools/list token budget is amended from
+2,500 to 4,500 with this group as the stated reason: the
+16-tool payload already measured ~2,487, leaving no headroom
+for any addition, and the landed 25-tool payload measures
+~4,323 tokens; the bound stays a hard test in the catalog
+and in `scripts/probe.py`. The RE-corpus fit is proven by a
+fixture (`tests/registry_corpus_fixture.rs`): three real
+tracker titles held as registry assets. Deferred: sync
+adapters (read-side reconciliation) as a follow-on rung.
+Version surfaces move in lockstep (root package, the three
+member crates, both `server.json` fields, the agent card).
+Crates.io and MCP Registry republication are separate
+Owner-authorized acts and have NOT been performed for 0.3.0.
+
 ## 0.2.1 — 2026-12-16
 
 XDG data cure (xdg-standard/1, tranche T1): the curriculum

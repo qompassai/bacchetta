@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Live probe of the bacchetta binary: modern-era discover, tools/list,
-the legacy-initialize refusal, the gate's behaviour end to end, and
-the curriculum artefact tools over a fixture built from the repo's
-own templates and task packs.
+the legacy-initialize refusal, the gate's behaviour end to end, the
+curriculum artefact tools over a fixture built from the repo's
+own templates and task packs, and the registry group end to end
+(define, gated enroll, snapshot, issue, return, alerts).
 Fleet probe shape: every request carries params._meta with the
 2026-07-28 protocol version."""
 import json
@@ -98,12 +99,12 @@ def main():
           result.get("supportedVersions") == ["2026-07-28"],
           str(result.get("supportedVersions")))
     server_info = result.get("_meta", {}).get("io.modelcontextprotocol/serverInfo", {})
-    check("discover serverInfo is bacchetta 0.2.1",
-          server_info.get("name") == "bacchetta" and server_info.get("version") == "0.2.1",
+    check("discover serverInfo is bacchetta 0.3.0",
+          server_info.get("name") == "bacchetta" and server_info.get("version") == "0.3.0",
           json.dumps(server_info))
 
     tools = responses.get(2, {}).get("result", {}).get("tools", [])
-    check("tools/list returns 16 tools", len(tools) == 16, f"got {len(tools)}")
+    check("tools/list returns 25 tools", len(tools) == 25, f"got {len(tools)}")
     names = {t.get("name") for t in tools}
     check("mdm group present",
           {"bacchetta_mdm_enrollment_profile", "bacchetta_mdm_queue", "bacchetta_mdm_send_push"} <= names,
@@ -112,13 +113,20 @@ def main():
           {"bacchetta_curriculum_obligations", "bacchetta_curriculum_risks",
            "bacchetta_curriculum_evidence", "bacchetta_curriculum_tasks"} <= names,
           str(sorted(n for n in names if "curriculum" in n)))
+    check("registry group present",
+          {"bacchetta_registry_assets", "bacchetta_registry_asset",
+           "bacchetta_registry_alerts", "bacchetta_registry_define",
+           "bacchetta_registry_enroll", "bacchetta_registry_issue",
+           "bacchetta_registry_return", "bacchetta_registry_transfer",
+           "bacchetta_registry_lifecycle"} <= names,
+          str(sorted(n for n in names if "registry" in n)))
     check("every tool annotated",
           all(t.get("annotations", {}).get("readOnlyHint") is not None for t in tools))
     check("every inputSchema has properties",
           all("properties" in t.get("inputSchema", {}) for t in tools))
     payload = json.dumps(tools, separators=(",", ":"))
-    check("tools/list payload within 2500-token budget",
-          len(payload) // 4 <= 2500, f"~{len(payload) // 4} tokens")
+    check("tools/list payload within 4500-token budget",
+          len(payload) // 4 <= 4500, f"~{len(payload) // 4} tokens")
 
     r3 = responses.get(3, {})
     check("legacy initialize refused with -32022",
@@ -264,6 +272,61 @@ def main():
     check("curriculum tasks: 10 packs / 72 items",
           not is_err and len(body.get("packs", [])) == 10
           and body.get("totals", {}).get("total") == 72,
+          json.dumps(body)[:160])
+
+    # 19-25. the registry group end to end: define, gated
+    # enroll, snapshot, issue, return, alerts.
+    approval = {"operator_approval": {"approved_by": "probe"}}
+    registry_calls = [
+        (19, "bacchetta_registry_define",
+         {"kind": "category",
+          "definition": {"id": "laptop", "name": "Laptops",
+                         "fields": [{"name": "serial", "kind": "text", "required": True}]},
+          **approval}),
+        (20, "bacchetta_registry_enroll",
+         {"key": "TAG-PROBE", "key_kind": "asset_tag", "label": "Probe laptop"}),
+        (21, "bacchetta_registry_enroll",
+         {"key": "TAG-PROBE", "key_kind": "asset_tag", "label": "Probe laptop",
+          **approval}),
+        (22, "bacchetta_registry_lifecycle",
+         {"key": "TAG-PROBE", "transition": "snapshot", **approval}),
+        (23, "bacchetta_registry_issue",
+         {"asset_key": "TAG-PROBE", "holder_kind": "person", "holder_id": "probe",
+          "expected_return": "2027-01-01", **approval}),
+        (24, "bacchetta_registry_return",
+         {"asset_key": "TAG-PROBE", **approval}),
+        (25, "bacchetta_registry_alerts", {}),
+    ]
+    for call_id, tool, arguments in registry_calls:
+        send({"jsonrpc": "2.0", "id": call_id, "method": "tools/call",
+              "params": {"name": tool, "arguments": arguments, "_meta": META}})
+        read_until({call_id})
+    body, is_err = tool_body(19)
+    check("registry define category succeeds",
+          not is_err and body.get("id") == "laptop", json.dumps(body)[:160])
+    body, is_err = tool_body(20)
+    check("registry enroll without approval denied by gate",
+          is_err and body.get("error", {}).get("code") == "operator_approval_required",
+          json.dumps(body)[:160])
+    body, is_err = tool_body(21)
+    check("registry enroll with approval succeeds as enrolled",
+          not is_err and body.get("status") == "enrolled", json.dumps(body)[:160])
+    body, is_err = tool_body(22)
+    check("registry snapshot moves enrolled to ready",
+          not is_err and body.get("status") == "ready", json.dumps(body)[:160])
+    body, is_err = tool_body(23)
+    check("registry issue records custody",
+          not is_err and body.get("status") == "issued"
+          and body.get("custody", {}).get("holder") == {"kind": "person", "id": "probe"},
+          json.dumps(body)[:160])
+    body, is_err = tool_body(24)
+    check("registry return restores ready",
+          not is_err and body.get("status") == "ready"
+          and body.get("custody") is None,
+          json.dumps(body)[:160])
+    body, is_err = tool_body(25)
+    check("registry alerts answers with a list",
+          not is_err and isinstance(body.get("alerts"), list),
           json.dumps(body)[:160])
 
     proc.stdin.close()

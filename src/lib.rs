@@ -21,6 +21,8 @@ pub mod mdmhttp;
 pub mod mdmstate;
 pub mod plist;
 pub mod profile;
+pub mod registry;
+pub mod registrystore;
 pub mod scep;
 pub mod server;
 pub mod store;
