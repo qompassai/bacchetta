@@ -46,6 +46,11 @@ shape is not yet stable, and an unenforced schema is decoration.
 That departure is deliberate and closes when the backend result
 shapes are pinned by the Stage 1/2 live exercises.
 
+For how Anthropic's HIPAA readiness and legacy zero-data-retention
+arrangements do and do not reach a bacchetta deployment — Claude
+Code and the hosted MCP connector are both outside HIPAA
+readiness — see `docs/hipaa-applicability.md`.
+
 ## The gate
 
 Every mutation passes through `gate::decide` — a pure function
