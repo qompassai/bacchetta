@@ -2,8 +2,10 @@
 """Live probe of the bacchetta binary: modern-era discover, tools/list,
 the legacy-initialize refusal, the gate's behaviour end to end, the
 curriculum artefact tools over a fixture built from the repo's
-own templates and task packs, and the registry group end to end
-(define, gated enroll, snapshot, issue, return, alerts).
+own templates and task packs, the registry group end to end
+(define, gated enroll, snapshot, issue, return, alerts), and the
+workflow group end to end (templates, gated start, refused skip,
+walk to completion, runs read-back).
 Fleet probe shape: every request carries params._meta with the
 2026-07-28 protocol version."""
 import json
@@ -99,12 +101,12 @@ def main():
           result.get("supportedVersions") == ["2026-07-28"],
           str(result.get("supportedVersions")))
     server_info = result.get("_meta", {}).get("io.modelcontextprotocol/serverInfo", {})
-    check("discover serverInfo is bacchetta 0.3.0",
-          server_info.get("name") == "bacchetta" and server_info.get("version") == "0.3.0",
+    check("discover serverInfo is bacchetta 0.4.0",
+          server_info.get("name") == "bacchetta" and server_info.get("version") == "0.4.0",
           json.dumps(server_info))
 
     tools = responses.get(2, {}).get("result", {}).get("tools", [])
-    check("tools/list returns 25 tools", len(tools) == 25, f"got {len(tools)}")
+    check("tools/list returns 32 tools", len(tools) == 32, f"got {len(tools)}")
     names = {t.get("name") for t in tools}
     check("mdm group present",
           {"bacchetta_mdm_enrollment_profile", "bacchetta_mdm_queue", "bacchetta_mdm_send_push"} <= names,
@@ -120,13 +122,19 @@ def main():
            "bacchetta_registry_return", "bacchetta_registry_transfer",
            "bacchetta_registry_lifecycle"} <= names,
           str(sorted(n for n in names if "registry" in n)))
+    check("workflow group present",
+          {"bacchetta_workflow_templates", "bacchetta_workflow_template",
+           "bacchetta_workflow_runs", "bacchetta_workflow_run",
+           "bacchetta_workflow_start", "bacchetta_workflow_step",
+           "bacchetta_workflow_abandon"} <= names,
+          str(sorted(n for n in names if "workflow" in n)))
     check("every tool annotated",
           all(t.get("annotations", {}).get("readOnlyHint") is not None for t in tools))
     check("every inputSchema has properties",
           all("properties" in t.get("inputSchema", {}) for t in tools))
     payload = json.dumps(tools, separators=(",", ":"))
-    check("tools/list payload within 4500-token budget",
-          len(payload) // 4 <= 4500, f"~{len(payload) // 4} tokens")
+    check("tools/list payload within 6000-token budget",
+          len(payload) // 4 <= 6000, f"~{len(payload) // 4} tokens")
 
     r3 = responses.get(3, {})
     check("legacy initialize refused with -32022",
@@ -327,6 +335,76 @@ def main():
     body, is_err = tool_body(25)
     check("registry alerts answers with a list",
           not is_err and isinstance(body.get("alerts"), list),
+          json.dumps(body)[:160])
+
+    # 26-31. the workflow group end to end: templates, a gated
+    # start, a refused skip of a tool-discharged step, a walk
+    # to completion, and the runs read-back.
+    workflow_calls = [
+        (26, "bacchetta_workflow_templates", {}),
+        (27, "bacchetta_workflow_start",
+         {"template_id": "iphone_enrollment", "subject": "probe batch"}),
+        (28, "bacchetta_workflow_start",
+         {"template_id": "iphone_enrollment", "subject": "probe batch",
+          **approval}),
+    ]
+    for call_id, tool, arguments in workflow_calls:
+        send({"jsonrpc": "2.0", "id": call_id, "method": "tools/call",
+              "params": {"name": tool, "arguments": arguments, "_meta": META}})
+        read_until({call_id})
+    body, is_err = tool_body(26)
+    check("workflow templates lists the eleven procedures",
+          not is_err and body.get("total") == 11,
+          json.dumps(body)[:160])
+    body, is_err = tool_body(27)
+    check("workflow start without approval denied by gate",
+          is_err and body.get("error", {}).get("code") == "operator_approval_required",
+          json.dumps(body)[:160])
+    body, is_err = tool_body(28)
+    check("workflow start with approval opens a run",
+          not is_err and body.get("status") == "in_progress"
+          and body.get("steps_total") == 4,
+          json.dumps(body)[:160])
+    run_id = body.get("id", "")
+    send({"jsonrpc": "2.0", "id": 29, "method": "tools/call",
+          "params": {"name": "bacchetta_workflow_step",
+                     "arguments": {"run_id": run_id, "step_id": "verify_checked_in",
+                                   "decision": "skipped", "evidence": "looked fine",
+                                   **approval},
+                     "_meta": META}})
+    read_until({29})
+    body, is_err = tool_body(29)
+    check("tool-discharged step cannot be skipped",
+          is_err and body.get("error", {}).get("code") == "workflow_step_not_skippable",
+          json.dumps(body)[:160])
+    last = {}
+    for n, step_id in enumerate(
+            ["build_device_csv", "upload_devices", "configurator_run",
+             "verify_checked_in"]):
+        call_id = 30 + n
+        send({"jsonrpc": "2.0", "id": call_id, "method": "tools/call",
+              "params": {"name": "bacchetta_workflow_step",
+                         "arguments": {"run_id": run_id, "step_id": step_id,
+                                       "decision": "completed",
+                                       "evidence": "done, per record",
+                                       **approval},
+                         "_meta": META}})
+        read_until({call_id})
+        last, is_err = tool_body(call_id)
+        if is_err:
+            break
+    check("workflow walk closes the run as completed",
+          not is_err and last.get("status") == "completed"
+          and last.get("steps_decided") == 4,
+          json.dumps(last)[:160])
+    send({"jsonrpc": "2.0", "id": 34, "method": "tools/call",
+          "params": {"name": "bacchetta_workflow_runs",
+                     "arguments": {"status": "completed"}, "_meta": META}})
+    read_until({34})
+    body, is_err = tool_body(34)
+    check("workflow runs reads back the completed run",
+          not is_err and body.get("total") == 1
+          and body.get("runs", [{}])[0].get("id") == run_id,
           json.dumps(body)[:160])
 
     proc.stdin.close()

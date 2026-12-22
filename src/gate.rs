@@ -34,6 +34,9 @@ pub enum Action {
     CustodyReturn,
     CustodyTransfer,
     RegistryLifecycle,
+    WorkflowStart,
+    WorkflowStep,
+    WorkflowAbandon,
 }
 
 impl Action {
@@ -51,6 +54,9 @@ impl Action {
             "custody_return" => Some(Action::CustodyReturn),
             "custody_transfer" => Some(Action::CustodyTransfer),
             "registry_lifecycle" => Some(Action::RegistryLifecycle),
+            "workflow_start" => Some(Action::WorkflowStart),
+            "workflow_step" => Some(Action::WorkflowStep),
+            "workflow_abandon" => Some(Action::WorkflowAbandon),
             _ => None,
         }
     }
@@ -69,6 +75,9 @@ impl Action {
             Action::CustodyReturn => "custody_return",
             Action::CustodyTransfer => "custody_transfer",
             Action::RegistryLifecycle => "registry_lifecycle",
+            Action::WorkflowStart => "workflow_start",
+            Action::WorkflowStep => "workflow_step",
+            Action::WorkflowAbandon => "workflow_abandon",
         }
     }
 
@@ -79,6 +88,11 @@ impl Action {
     /// registry — assets may be tracked items with no live
     /// surface at all — so they need none either; their guard is
     /// the approval, and the registry core's own state machine.
+    /// The workflow actions target the workflow store — a run
+    /// record, not a device's live surface — so they need no
+    /// device capability either; their guard is the approval,
+    /// and the workflow core's own state machine (a step is
+    /// decided exactly once, a closed run refuses).
     /// A push wake asks the device to check in — any enrolled
     /// device declares diagnostics, and that is the floor the
     /// wake requires.
@@ -91,7 +105,10 @@ impl Action {
             | Action::CustodyIssue
             | Action::CustodyReturn
             | Action::CustodyTransfer
-            | Action::RegistryLifecycle => None,
+            | Action::RegistryLifecycle
+            | Action::WorkflowStart
+            | Action::WorkflowStep
+            | Action::WorkflowAbandon => None,
             Action::PackageInstall => Some(Capability::PackageInstall),
             Action::PackageUpdate => Some(Capability::PackageUpdate),
             Action::Reboot => Some(Capability::Reboot),
@@ -533,6 +550,64 @@ mod tests {
                     ApprovalPolicy::RequireVerified,
                 )
                 .is_allow()
+            );
+        }
+    }
+
+    const WORKFLOW_ACTIONS: [Action; 3] = [
+        Action::WorkflowStart,
+        Action::WorkflowStep,
+        Action::WorkflowAbandon,
+    ];
+
+    #[test]
+    fn workflow_actions_parse_and_bind() {
+        for action in WORKFLOW_ACTIONS {
+            assert_eq!(Action::parse(action.as_str()), Some(action));
+            assert_eq!(action.required_capability(), None);
+        }
+        assert_eq!(Action::parse("workflow_step"), Some(Action::WorkflowStep));
+        assert_eq!(Action::parse("workflow_delete"), None);
+    }
+
+    #[test]
+    fn workflow_mutations_require_approval_and_bind_the_channel() {
+        // Adversarial: a workflow run is the audit record of a
+        // procedure performed on a person; starting one, deciding
+        // a step, or abandoning one without an approval must
+        // refuse — and on a key-holding server a merely presented
+        // approval must refuse too.
+        for action in WORKFLOW_ACTIONS {
+            let verdict = decide(action, None, None);
+            assert!(
+                matches!(
+                    verdict,
+                    Decision::Deny {
+                        code: "operator_approval_required",
+                        ..
+                    }
+                ),
+                "{action:?} must require approval"
+            );
+            assert!(
+                decide(action, None, Some(&approval())).is_allow(),
+                "{action:?} with approval must allow"
+            );
+            let verdict = decide_with_policy(
+                action,
+                None,
+                Some(&approval()),
+                ApprovalPolicy::RequireVerified,
+            );
+            assert!(
+                matches!(
+                    verdict,
+                    Decision::Deny {
+                        code: "approval_not_verified",
+                        ..
+                    }
+                ),
+                "{action:?} must require a verified approval on a key-holding server"
             );
         }
     }

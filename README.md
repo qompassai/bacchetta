@@ -25,8 +25,13 @@ enrollment research it stands on).
 One domain: **device provisioning** — plus, since 0.3.0, the
 **registry**: the accountability layer over the inventory
 (custody, lifecycle, licence seats, kits, date-driven alerts;
-see `docs/registry.md`). Twenty-five tools in eight
-role-shaped groups (the trigger-scoped loading groupings):
+see `docs/registry.md`) — and, since 0.4.0, the **workflow**
+group: the procedures layer (data-driven SOP templates whose
+steps are discharged by a read tool, a gated mutation, a
+person, or a named external system, with a gated run record
+as the audit trail; see `docs/workflows.md`). Thirty-two
+tools in nine role-shaped groups (the trigger-scoped loading
+groupings):
 
 | Group | Tools | Access |
 | --- | --- | --- |
@@ -37,6 +42,7 @@ role-shaped groups (the trigger-scoped loading groupings):
 | mdm | `bacchetta_mdm_enrollment_profile`, `bacchetta_mdm_queue`, `bacchetta_mdm_send_push` | profile + push gated; queue read ungated |
 | curriculum | `bacchetta_curriculum_obligations`, `bacchetta_curriculum_risks`, `bacchetta_curriculum_evidence`, `bacchetta_curriculum_tasks` | read-only, ungated |
 | registry | `bacchetta_registry_assets`, `bacchetta_registry_asset`, `bacchetta_registry_alerts`, `bacchetta_registry_define`, `bacchetta_registry_enroll`, `bacchetta_registry_issue`, `bacchetta_registry_return`, `bacchetta_registry_transfer`, `bacchetta_registry_lifecycle` | reads ungated; mutations gated |
+| workflow | `bacchetta_workflow_templates`, `bacchetta_workflow_template`, `bacchetta_workflow_runs`, `bacchetta_workflow_run`, `bacchetta_workflow_start`, `bacchetta_workflow_step`, `bacchetta_workflow_abandon` | reads ungated; mutations gated |
 | gate | `bacchetta_gate_check` | read-only verdict |
 
 Every tool is annotated from birth; every input schema is an

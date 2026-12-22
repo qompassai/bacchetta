@@ -27,6 +27,13 @@
 //!    the core stores as the act's audit record. A registry
 //!    that failed to load answers `registry_unavailable` —
 //!    never a panic, never a silent reset.
+//! 7. Workflow tools (group `workflow`) dispatch to the pure
+//!    `workflow` core over the `workflowstore` file beside the
+//!    inventory, in the registry's pattern: reads ungated,
+//!    mutations through `gate::decide` first with no device in
+//!    scope, an allow building the `Acceptance` whose plan
+//!    hash each step record carries. A workflow store that
+//!    failed to load answers `workflow_unavailable`.
 //!
 //! Modern era only: the era guard (see `guard`) owns the stdio
 //! front door, and `supported_protocol_versions` pins this
@@ -57,6 +64,7 @@ use crate::profile;
 use crate::registrystore::RegistryStore;
 use crate::scep::LocalCa;
 use crate::store::Store;
+use crate::workflowstore::WorkflowStore;
 
 fn text_result(value: &Value, is_error: bool) -> CallToolResult {
     let content = vec![ContentBlock::text(value.to_string())];
@@ -118,6 +126,10 @@ fn req_str<'a>(args: &'a Value, name: &str) -> Result<&'a str, CallToolResult> {
 }
 
 fn core_err(e: crate::registry::RegistryError) -> CallToolResult {
+    typed_error(e.code, &e.message)
+}
+
+fn wf_err(e: crate::workflow::WorkflowError) -> CallToolResult {
     typed_error(e.code, &e.message)
 }
 
@@ -492,6 +504,58 @@ fn registry_apply(
     }
 }
 
+/// Apply one gated workflow mutation to the pure core and
+/// render the affected run. Argument problems and core
+/// refusals both answer as typed in-band errors; nothing here
+/// persists — the caller saves after a successful apply.
+fn workflow_apply(
+    workflows: &mut crate::workflow::Workflows,
+    action: Action,
+    args: &Value,
+    approval: &Approval,
+    at: &str,
+) -> Result<Value, CallToolResult> {
+    use crate::workflow as wf;
+    match action {
+        Action::WorkflowStart => {
+            let template_id = req_str(args, "template_id")?;
+            let subject = req_str(args, "subject")?;
+            let acceptance = acceptance_for(approval, wf::plan_start(template_id, subject), at);
+            workflows
+                .start(
+                    template_id,
+                    subject,
+                    str_arg(args, "device_id"),
+                    str_arg(args, "asset_key"),
+                    &acceptance,
+                    at,
+                )
+                .map(|run| wf::run_json(&run))
+                .map_err(wf_err)
+        }
+        Action::WorkflowStep => {
+            let run_id = req_str(args, "run_id")?;
+            let step_id = req_str(args, "step_id")?;
+            let decision = req_str(args, "decision")?;
+            let evidence = req_str(args, "evidence")?;
+            let acceptance = acceptance_for(approval, wf::plan_step(run_id, step_id, decision), at);
+            workflows
+                .decide_step(run_id, step_id, decision, evidence, &acceptance, at)
+                .map(|run| wf::run_json(&run))
+                .map_err(wf_err)
+        }
+        Action::WorkflowAbandon => {
+            let run_id = req_str(args, "run_id")?;
+            let acceptance = acceptance_for(approval, wf::plan_abandon(run_id), at);
+            workflows
+                .abandon(run_id, &acceptance, at)
+                .map(|run| wf::run_json(&run))
+                .map_err(wf_err)
+        }
+        _ => Err(typed_error("invalid_action", "not a workflow action")),
+    }
+}
+
 /// The Stage 1 MDM runtime the MCP process shares with the
 /// `mdm-serve` process through the home directory: config, the
 /// approval channel's key (when one exists), and the push
@@ -574,6 +638,8 @@ pub struct BacchettaServer {
     artefacts: ArtefactRoot,
     registry: Arc<Mutex<Option<RegistryStore>>>,
     registry_error: Option<String>,
+    workflows: Arc<Mutex<Option<WorkflowStore>>>,
+    workflows_error: Option<String>,
 }
 
 impl BacchettaServer {
@@ -594,6 +660,14 @@ impl BacchettaServer {
                 Ok(store) => (Some(store), None),
                 Err(e) => (None, Some(format!("{}: {}", e.code, e.message))),
             };
+        // The workflow store loads beside the registry, under
+        // the same discipline: a failure is recorded and the
+        // workflow tools refuse in-band; nothing is reset.
+        let (workflows, workflows_error) =
+            match WorkflowStore::load(WorkflowStore::path_in_home(&home)) {
+                Ok(store) => (Some(store), None),
+                Err(e) => (None, Some(format!("{}: {}", e.code, e.message))),
+            };
         BacchettaServer {
             store: Arc::new(Mutex::new(store)),
             backends: Arc::new(Backends::new(home.clone())),
@@ -601,6 +675,8 @@ impl BacchettaServer {
             artefacts,
             registry: Arc::new(Mutex::new(registry)),
             registry_error,
+            workflows: Arc::new(Mutex::new(workflows)),
+            workflows_error,
         }
     }
 
@@ -852,8 +928,133 @@ impl BacchettaServer {
         }
     }
 
+    /// The workflow reads: ungated, over the workflow store.
+    async fn workflow_read(&self, name: &str, args: &Value) -> CallToolResult {
+        use crate::workflow as wf;
+        let guard = self.workflows.lock().await;
+        let Some(store) = guard.as_ref() else {
+            return typed_error(
+                "workflow_unavailable",
+                self.workflows_error
+                    .as_deref()
+                    .unwrap_or("workflow store failed to load"),
+            );
+        };
+        let workflows = &store.workflows;
+        match name {
+            "bacchetta_workflow_templates" => {
+                let all: Vec<Value> = wf::templates().iter().map(wf::template_json).collect();
+                text_result(&json!({"total": all.len(), "templates": all}), false)
+            }
+            "bacchetta_workflow_template" => {
+                let Some(id) = str_arg(args, "template_id") else {
+                    return typed_error(
+                        "invalid_argument",
+                        "workflow_template requires `template_id`",
+                    );
+                };
+                match wf::template(id) {
+                    Some(t) => text_result(&wf::template_json(&t), false),
+                    None => typed_error(
+                        "workflow_unknown_template",
+                        &format!("no workflow template with id {id:?}"),
+                    ),
+                }
+            }
+            "bacchetta_workflow_runs" => {
+                let status = match str_arg(args, "status") {
+                    Some(raw) => match wf::RunStatus::parse(raw) {
+                        Some(s) => Some(s),
+                        None => {
+                            return typed_error(
+                                "invalid_argument",
+                                &format!("unknown run status {raw:?}"),
+                            );
+                        }
+                    },
+                    None => None,
+                };
+                let limit = args
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(50)
+                    .clamp(1, 256) as usize;
+                let all: Vec<&wf::WorkflowRun> = workflows
+                    .runs
+                    .iter()
+                    .filter(|r| status.is_none_or(|s| r.status == s))
+                    .collect();
+                let page: Vec<Value> = all.iter().take(limit).map(|r| wf::run_json(r)).collect();
+                text_result(
+                    &json!({"total": all.len(), "returned": page.len(), "runs": page}),
+                    false,
+                )
+            }
+            "bacchetta_workflow_run" => {
+                let Some(id) = str_arg(args, "run_id") else {
+                    return typed_error("invalid_argument", "workflow_run requires `run_id`");
+                };
+                match workflows.run(id) {
+                    Some(run) => text_result(&wf::run_json(run), false),
+                    None => typed_error(
+                        "workflow_run_not_found",
+                        &format!("no workflow run with id {id:?}"),
+                    ),
+                }
+            }
+            _ => text_result(&json!({"error": "unknown tool"}), true),
+        }
+    }
+
+    async fn workflow_mutation(&self, action: Action, args: &Value) -> CallToolResult {
+        let mut approval = Approval::from_args(args);
+        // The verified channel binds a token to its subject:
+        // for a workflow act that is the template a run starts
+        // from, or the run a step decision or abandonment names.
+        let subject = match action {
+            Action::WorkflowStart => str_arg(args, "template_id"),
+            _ => str_arg(args, "run_id"),
+        };
+        if let Some(a) = &mut approval {
+            self.mdm.verify(action, subject, a);
+        }
+        let verdict = gate::decide_with_policy(action, None, approval.as_ref(), self.mdm.policy());
+        if let Decision::Deny { code, reason } = verdict {
+            return text_result(&json!({"error": {"code": code, "message": reason}}), true);
+        }
+        let Some(approval) = approval else {
+            // An allow without an approval cannot happen (the
+            // gate denies it); refuse rather than proceed.
+            return typed_error(
+                "operator_approval_required",
+                "the gate allowed without an approval on record",
+            );
+        };
+        let mut guard = self.workflows.lock().await;
+        let Some(store) = guard.as_mut() else {
+            return typed_error(
+                "workflow_unavailable",
+                self.workflows_error
+                    .as_deref()
+                    .unwrap_or("workflow store failed to load"),
+            );
+        };
+        let at = now_iso();
+        match workflow_apply(&mut store.workflows, action, args, &approval, &at) {
+            Ok(value) => match store.save() {
+                Ok(()) => text_result(&value, false),
+                Err(e) => typed_error(e.code, &e.message),
+            },
+            Err(result) => result,
+        }
+    }
+
     async fn read_tool(&self, name: &str, args: &Value) -> CallToolResult {
         match name {
+            "bacchetta_workflow_templates"
+            | "bacchetta_workflow_template"
+            | "bacchetta_workflow_runs"
+            | "bacchetta_workflow_run" => return self.workflow_read(name, args).await,
             "bacchetta_registry_assets"
             | "bacchetta_registry_asset"
             | "bacchetta_registry_alerts" => return self.registry_read(name, args).await,
@@ -990,6 +1191,12 @@ impl BacchettaServer {
         ) {
             return self.registry_mutation(action, args).await;
         }
+        if matches!(
+            action,
+            Action::WorkflowStart | Action::WorkflowStep | Action::WorkflowAbandon
+        ) {
+            return self.workflow_mutation(action, args).await;
+        }
         let mut approval = Approval::from_args(args);
         if action == Action::RegisterDevice {
             if let Some(a) = &mut approval {
@@ -1048,6 +1255,9 @@ impl BacchettaServer {
             | Action::CustodyTransfer
             | Action::RegistryLifecycle => {
                 unreachable!("registry actions branch at the top of mutation()")
+            }
+            Action::WorkflowStart | Action::WorkflowStep | Action::WorkflowAbandon => {
+                unreachable!("workflow actions branch at the top of mutation()")
             }
         };
         match outcome {
@@ -1758,6 +1968,153 @@ mod tests {
             .call_tool(
                 "bacchetta_gate_check",
                 &json!({"action": "custody_issue",
+                        "operator_approval": {"approved_by": OP}}),
+            )
+            .await;
+        assert_eq!(result_json(&allowed)["decision"], "allow");
+    }
+
+    #[tokio::test]
+    async fn workflow_templates_read_without_a_gate() {
+        let server = server_with(&[]);
+        let listed = server
+            .call_tool("bacchetta_workflow_templates", &json!({}))
+            .await;
+        assert!(!listed.is_error.unwrap_or(false));
+        let body = result_json(&listed);
+        assert_eq!(body["total"], 11);
+        let one = server
+            .call_tool(
+                "bacchetta_workflow_template",
+                &json!({"template_id": "user_offboarding"}),
+            )
+            .await;
+        assert!(!one.is_error.unwrap_or(false));
+        assert_eq!(result_json(&one)["step_count"], 18);
+        let missing = server
+            .call_tool(
+                "bacchetta_workflow_template",
+                &json!({"template_id": "nope"}),
+            )
+            .await;
+        assert!(missing.is_error.unwrap_or(false));
+        assert_eq!(
+            result_json(&missing)["error"]["code"],
+            "workflow_unknown_template"
+        );
+    }
+
+    #[tokio::test]
+    async fn workflow_start_without_approval_is_refused_and_creates_nothing() {
+        let server = server_with(&[]);
+        let refused = server
+            .call_tool(
+                "bacchetta_workflow_start",
+                &json!({"template_id": "password_reset", "subject": "user label"}),
+            )
+            .await;
+        assert!(refused.is_error.unwrap_or(false));
+        assert_eq!(
+            result_json(&refused)["error"]["code"],
+            "operator_approval_required"
+        );
+        let runs = server
+            .call_tool("bacchetta_workflow_runs", &json!({}))
+            .await;
+        assert_eq!(result_json(&runs)["total"], 0);
+    }
+
+    #[tokio::test]
+    async fn workflow_run_walks_to_completion_through_the_tools() {
+        let server = server_with(&[]);
+        let started = server
+            .call_tool(
+                "bacchetta_workflow_start",
+                &json!({"template_id": "iphone_enrollment", "subject": "batch of two",
+                        "operator_approval": {"approved_by": OP}}),
+            )
+            .await;
+        assert!(!started.is_error.unwrap_or(false));
+        let run = result_json(&started);
+        assert_eq!(run["status"], "in_progress");
+        let run_id = run["id"].as_str().expect("run id").to_string();
+        // An automated step refuses a skip through the tools too.
+        let skip = server
+            .call_tool(
+                "bacchetta_workflow_step",
+                &json!({"run_id": run_id, "step_id": "verify_checked_in",
+                        "decision": "skipped", "evidence": "looked fine",
+                        "operator_approval": {"approved_by": OP}}),
+            )
+            .await;
+        assert!(skip.is_error.unwrap_or(false));
+        assert_eq!(
+            result_json(&skip)["error"]["code"],
+            "workflow_step_not_skippable"
+        );
+        let mut last = started;
+        for step_id in [
+            "build_device_csv",
+            "upload_devices",
+            "configurator_run",
+            "verify_checked_in",
+        ] {
+            last = server
+                .call_tool(
+                    "bacchetta_workflow_step",
+                    &json!({"run_id": run_id, "step_id": step_id,
+                            "decision": "completed", "evidence": "done, per record",
+                            "operator_approval": {"approved_by": OP}}),
+                )
+                .await;
+            assert!(!last.is_error.unwrap_or(false), "{step_id}");
+        }
+        let done = result_json(&last);
+        assert_eq!(done["status"], "completed");
+        assert_eq!(done["steps_decided"], 4);
+        // The run persisted beside the inventory in the server home.
+        let read = server
+            .call_tool("bacchetta_workflow_run", &json!({"run_id": run_id}))
+            .await;
+        assert_eq!(result_json(&read)["status"], "completed");
+    }
+
+    #[tokio::test]
+    async fn workflow_abandon_closes_a_run_through_the_tools() {
+        let server = server_with(&[]);
+        let started = server
+            .call_tool(
+                "bacchetta_workflow_start",
+                &json!({"template_id": "account_generation", "subject": "hire label",
+                        "operator_approval": {"approved_by": OP}}),
+            )
+            .await;
+        let run_id = result_json(&started)["id"]
+            .as_str()
+            .expect("run id")
+            .to_string();
+        let closed = server
+            .call_tool(
+                "bacchetta_workflow_abandon",
+                &json!({"run_id": run_id, "operator_approval": {"approved_by": OP}}),
+            )
+            .await;
+        assert!(!closed.is_error.unwrap_or(false));
+        assert_eq!(result_json(&closed)["status"], "abandoned");
+    }
+
+    #[tokio::test]
+    async fn gate_check_covers_the_workflow_actions() {
+        let server = server_with(&[]);
+        let denied = server
+            .call_tool("bacchetta_gate_check", &json!({"action": "workflow_start"}))
+            .await;
+        assert_eq!(result_json(&denied)["decision"], "deny");
+        assert_eq!(result_json(&denied)["code"], "operator_approval_required");
+        let allowed = server
+            .call_tool(
+                "bacchetta_gate_check",
+                &json!({"action": "workflow_step",
                         "operator_approval": {"approved_by": OP}}),
             )
             .await;
