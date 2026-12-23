@@ -1,16 +1,21 @@
 //! The declared tool surface. Schemas and annotations are born
 //! with the tools (Tiger Style MCP Rules 3 and 5): every input
 //! schema is an object with an explicit `properties` key, and
-//! every tool declares its access hints. The surface is 25
-//! tools in 8 role-shaped groups — at the 25-tool budget line.
-//! Stage 1 adds the `mdm` group: the enrollment-profile
-//! generator, the command-queue readback, and the APNs wake.
-//! The `curriculum` group was folded in from the short-lived
-//! `bacchetta-curriculum` crate (Owner ruling 2026-12-15: no
-//! separate curriculum server). The `registry` group (0.3.0)
-//! is the accountability layer over the inventory: custody,
-//! lifecycle, licence seats, kits, and date-driven alerts,
-//! clean-room from the Snipe-IT domain model.
+//! every tool declares its access hints. The surface is 32
+//! tools in 9 role-shaped groups. Stage 1 adds the `mdm`
+//! group: the enrollment-profile generator, the command-queue
+//! readback, and the APNs wake. The `curriculum` group was
+//! folded in from the short-lived `bacchetta-curriculum` crate
+//! (Owner ruling 2026-12-15: no separate curriculum server).
+//! The `registry` group (0.3.0) is the accountability layer
+//! over the inventory: custody, lifecycle, licence seats,
+//! kits, and date-driven alerts, clean-room from the Snipe-IT
+//! domain model. The `workflow` group (0.4.0) is the
+//! procedures layer: data-driven templates for the standard
+//! operating procedures an administrator follows, each step
+//! discharged by a read tool, a gated mutation, a person, or
+//! a named external system — and a gated run record that is
+//! the audit trail of one procedure instance.
 //!
 //! No `outputSchema` is published at Stage 0: backend results
 //! carry platform output whose shape is not yet stable, and a
@@ -265,14 +270,8 @@ pub fn specs() -> Vec<ToolSpec> {
             description: "Audit calendar: obligations and state: overdue, due_soon, scheduled, undated.",
             input: obj_schema(
                 &[
-                    (
-                        "as_of",
-                        json!({"type": "string"}),
-                    ),
-                    (
-                        "window_days",
-                        json!({"type": "integer"}),
-                    ),
+                    ("as_of", json!({"type": "string"})),
+                    ("window_days", json!({"type": "integer"})),
                 ],
                 &[],
             ),
@@ -488,6 +487,98 @@ pub fn specs() -> Vec<ToolSpec> {
             annotations: write_ann(false, false),
             kind: Kind::Mutation(Action::RegistryLifecycle),
         },
+        ToolSpec {
+            name: "bacchetta_workflow_templates",
+            group: "workflow",
+            description: "List the standard operating procedure templates (provisioning, account, offboarding, peripherals) with every step's discharge mode: automated (a read tool evidences it), gated_action (a gated mutation does it), manual (a person does it), or boundary (a named external system owns it).",
+            input: obj_schema(&[], &[]),
+            annotations: read_ann(),
+            kind: Kind::Read,
+        },
+        ToolSpec {
+            name: "bacchetta_workflow_template",
+            group: "workflow",
+            description: "Fetch one procedure template by id, with its steps in order.",
+            input: obj_schema(&[("template_id", string_prop())], &["template_id"]),
+            annotations: read_ann(),
+            kind: Kind::Read,
+        },
+        ToolSpec {
+            name: "bacchetta_workflow_runs",
+            group: "workflow",
+            description: "List workflow runs (procedure instances), newest last. Optional `status` filter: in_progress, completed, abandoned. Bounded by `limit` (default 50, max 256).",
+            input: obj_schema(
+                &[
+                    (
+                        "status",
+                        json!({"type": "string", "enum": ["in_progress", "completed", "abandoned"]}),
+                    ),
+                    (
+                        "limit",
+                        json!({"type": "integer", "minimum": 1, "maximum": 256}),
+                    ),
+                ],
+                &[],
+            ),
+            annotations: read_ann(),
+            kind: Kind::Read,
+        },
+        ToolSpec {
+            name: "bacchetta_workflow_run",
+            group: "workflow",
+            description: "Fetch one workflow run with its step records joined to the template: each step's mode, discharging tool or owning system, decision, evidence, decider, and the gate plan hash.",
+            input: obj_schema(&[("run_id", string_prop())], &["run_id"]),
+            annotations: read_ann(),
+            kind: Kind::Read,
+        },
+        ToolSpec {
+            name: "bacchetta_workflow_start",
+            group: "workflow",
+            description: "Start a run of a procedure template for a subject (a hire, a departing user, a device). A mutation: requires operator approval. The subject is a label, never a secret; deployment specifics (licence sets, group names) are run context, not template data.",
+            input: obj_schema(
+                &[
+                    ("template_id", string_prop()),
+                    ("subject", string_prop()),
+                    ("device_id", string_prop()),
+                    ("asset_key", string_prop()),
+                    (APPROVAL, approval_prop()),
+                ],
+                &["template_id", "subject", APPROVAL],
+            ),
+            annotations: write_ann(false, false),
+            kind: Kind::Mutation(Action::WorkflowStart),
+        },
+        ToolSpec {
+            name: "bacchetta_workflow_step",
+            group: "workflow",
+            description: "Decide one step of an in-progress run: `completed` with a bounded evidence note, or `skipped` with the reason as evidence (manual and boundary steps only — a step a tool discharges cannot be skipped). A mutation: requires operator approval. A step is decided exactly once; when every step is decided the run closes as completed.",
+            input: obj_schema(
+                &[
+                    ("run_id", string_prop()),
+                    ("step_id", string_prop()),
+                    (
+                        "decision",
+                        json!({"type": "string", "enum": ["completed", "skipped"]}),
+                    ),
+                    ("evidence", string_prop()),
+                    (APPROVAL, approval_prop()),
+                ],
+                &["run_id", "step_id", "decision", "evidence", APPROVAL],
+            ),
+            annotations: write_ann(false, false),
+            kind: Kind::Mutation(Action::WorkflowStep),
+        },
+        ToolSpec {
+            name: "bacchetta_workflow_abandon",
+            group: "workflow",
+            description: "Abandon an in-progress run (the procedure will not be finished). The record stays — abandonment is a fact, not a deletion. A mutation: requires operator approval.",
+            input: obj_schema(
+                &[("run_id", string_prop()), (APPROVAL, approval_prop())],
+                &["run_id", APPROVAL],
+            ),
+            annotations: write_ann(false, false),
+            kind: Kind::Mutation(Action::WorkflowAbandon),
+        },
     ]
 }
 
@@ -512,13 +603,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn surface_is_twenty_five_tools_uniquely_named_and_prefixed() {
+    fn surface_is_thirty_two_tools_uniquely_named_and_prefixed() {
         let all = specs();
-        assert_eq!(all.len(), 25);
+        assert_eq!(all.len(), 32);
         let mut names: Vec<&str> = all.iter().map(|s| s.name).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 25);
+        assert_eq!(names.len(), 32);
         assert!(names.iter().all(|n| n.starts_with("bacchetta_")));
     }
 
@@ -563,7 +654,7 @@ mod tests {
     }
 
     #[test]
-    fn groups_are_the_eight_declared() {
+    fn groups_are_the_nine_declared() {
         let mut groups: Vec<&str> = specs().iter().map(|s| s.group).collect();
         groups.sort_unstable();
         groups.dedup();
@@ -577,7 +668,8 @@ mod tests {
                 "mdm",
                 "packages",
                 "power",
-                "registry"
+                "registry",
+                "workflow"
             ]
         );
     }
@@ -591,14 +683,16 @@ mod tests {
         // 16-tool payload already measured ~2,487 — no headroom
         // for any addition. Amended to 4,500 for 0.3.0 with the
         // registry group (9 tools) as the stated reason: the
-        // landed 25-tool payload measures ~4,323 tokens, and
-        // the bound stays a hard test, not a hope. Recorded in
-        // the CHANGELOG.
+        // landed 25-tool payload measures ~4,323 tokens.
+        // Amended to 6,000 for 0.4.0 with the workflow group
+        // (7 tools) as the stated reason: the landed 32-tool
+        // payload measures ~5,498 tokens, and the bound stays
+        // a hard test, not a hope. Recorded in the CHANGELOG.
         let payload = serde_json::to_string(&tool_definitions()).expect("serialize tools");
         let estimated_tokens = payload.len() / 4;
         assert!(
-            estimated_tokens <= 4500,
-            "tools/list payload ~{estimated_tokens} tokens exceeds the 4,500 budget ({} bytes)",
+            estimated_tokens <= 6000,
+            "tools/list payload ~{estimated_tokens} tokens exceeds the 6,000 budget ({} bytes)",
             payload.len()
         );
     }

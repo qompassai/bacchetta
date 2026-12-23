@@ -1,4 +1,52 @@
 # Changelog
+## 0.4.0 — 2026-12-22
+
+The workflow core: a new `workflow` tool group (7 tools, 32
+total) — the procedures layer over the device, MDM, and
+registry surfaces. The standard operating procedures an
+administrator actually follows are multi-step procedures that
+cross devices, the asset registry, and systems this server
+does not drive (the identity provider, the carrier, the
+vendor business consoles, the network controller). Each
+procedure is a data-driven template whose steps each declare
+how they are discharged: `automated` (an existing read tool
+supplies the evidence), `gated_action` (an existing gated
+mutation does the work), `manual` (a person does it), or
+`boundary` (a named external system owns it — the template
+names the boundary instead of faking a tool for it; there is
+deliberately no wipe tool, so erase steps are boundary steps
+against the management console). Eleven templates: account
+generation, password reset, Windows laptop provisioning,
+Android phone provisioning, iPhone enrollment (configurator),
+iPhone setup after onboarding, new hire iPhone setup,
+replacement iPhone, user offboarding, printer setup, scanner
+setup. Templates are fleet-generic procedure shapes:
+deployment specifics the source procedures disagree on
+(licence model, group naming) arrive as run context, never
+baked in, and no run record ever carries a secret — temporary
+passwords, PINs, and one-time codes are handled by the steps'
+actors and are never written to a run. A run is the audit
+record of one procedure instance: created and advanced only
+through the gate (three new actions — `workflow_start`,
+`workflow_step`, `workflow_abandon` — workflow-internal:
+approval required, no device capability), every step decided
+exactly once with a bounded evidence note and the deciding
+acceptance's plan hash, tool-discharged steps never
+skippable, and a run closing itself when every step is
+decided. State persists in `workflows.json` beside
+`inventory.json` under the same home discipline; a corrupt
+file is an error, never a reset. The tools/list token budget
+is amended from 4,500 to 6,000 with this group as the stated
+reason: the landed 32-tool payload measures ~5,498 tokens;
+the bound stays a hard test in the catalog and in
+`scripts/probe.py`. Version surfaces move in lockstep (root
+package, the three member crates, both `server.json` fields,
+the agent card). Crates.io and MCP Registry republication
+are separate Owner-authorized acts and have NOT been
+performed for 0.4.0. The deployed binary at
+`/opt/bacchetta/bin/bacchetta` is replaced only by a named
+act and has NOT been replaced by this landing.
+
 ## 0.3.0 — 2026-12-16
 
 The registry core: a new `registry` tool group (9 tools, 25

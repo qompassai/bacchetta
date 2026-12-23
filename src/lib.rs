@@ -26,3 +26,5 @@ pub mod registrystore;
 pub mod scep;
 pub mod server;
 pub mod store;
+pub mod workflow;
+pub mod workflowstore;
