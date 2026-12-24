@@ -1,6 +1,6 @@
 [package]
 name = "bacchetta"
-version = "0.4.0"
+version = "0.5.0"
 repository = "https://github.com/qompassai/bacchetta"
 edition = "2024"
 license = "Apache-2.0"
@@ -19,12 +19,19 @@ toml = "1"
 # Fleet pin (D-113): one rmcp version across every estate server;
 # modern era only (2026-07-28). Bumps are single fleet events.
 rmcp = { version = "=3.8.0", default-features = false, features = ["server"] }
-tokio = { version = "1", features = ["io-std", "io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
 # Stage 1: TLS for the MDM HTTPS endpoints. Ring provider only,
 # no aws-lc-rs: the estate builds offline from the local registry
 # cache, and ring is the provider that cache carries end to end.
+# Phase 2 uses rustls's dangerous-builder surface for exactly
+# one purpose: installing the lockdown session verifier, which
+# pins the paired device's certificate byte-for-byte — strictly
+# stronger than the hostname check it replaces (src/usb/tls.rs).
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-pki-types = "1"
+
+[dev-dependencies]
+bacchetta-ui-core = { path = "crates/bacchetta-ui-core" }
 
 [profile.release]
 lto = true

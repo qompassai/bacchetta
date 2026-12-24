@@ -61,6 +61,65 @@ fn home_from_env() -> Result<PathBuf, String> {
         .unwrap_or_else(|| PathBuf::from(".")))
 }
 
+/// `bacchetta console-serve`: the console transport
+/// (docs/console-transport-2026-12-23.md) — HTTPS JSON-RPC
+/// into the same server the stdio front door serves. The
+/// approval key stays on this host; the face carries tokens
+/// the operator mints with `bacchetta approve`.
+fn console_serve_cmd() -> ExitCode {
+    let home = match home_from_env() {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("bacchetta: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let store_path = match store::Store::path_from_env() {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("bacchetta: {}: {}", e.code, e.message);
+            return ExitCode::FAILURE;
+        }
+    };
+    let store = match store::Store::load(store_path) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("bacchetta: {}: {}", e.code, e.message);
+            return ExitCode::FAILURE;
+        }
+    };
+    let bind = std::env::var("BACCHETTA_CONSOLE_BIND")
+        .unwrap_or_else(|_| bacchetta::console::DEFAULT_BIND.to_string());
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            eprintln!("bacchetta: cannot start runtime: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let handler = server::BacchettaServer::new(store);
+    runtime.block_on(async move {
+        match bacchetta::console::serve(handler, &home, &bind).await {
+            Ok(cert) => {
+                eprintln!(
+                    "bacchetta console: serving on {bind}; certificate sha256 {}",
+                    cert.fingerprint
+                );
+                std::future::pending::<()>().await;
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("bacchetta console-serve: {}: {}", e.code, e.message);
+                ExitCode::FAILURE
+            }
+        }
+    })
+}
+
 fn mdm_serve_cmd() -> ExitCode {
     let home = match home_from_env() {
         Ok(h) => h,
@@ -241,6 +300,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("mdm-serve") => return mdm_serve_cmd(),
+        Some("console-serve") => return console_serve_cmd(),
         Some("ca-init") => return ca_init_cmd(),
         Some("approve") => return approve_cmd(&args[1..]),
         _ => {}

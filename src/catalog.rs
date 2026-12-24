@@ -1,8 +1,8 @@
 //! The declared tool surface. Schemas and annotations are born
 //! with the tools (Tiger Style MCP Rules 3 and 5): every input
 //! schema is an object with an explicit `properties` key, and
-//! every tool declares its access hints. The surface is 32
-//! tools in 9 role-shaped groups. Stage 1 adds the `mdm`
+//! every tool declares its access hints. The surface is 46
+//! tools in 10 role-shaped groups. Stage 1 adds the `mdm`
 //! group: the enrollment-profile generator, the command-queue
 //! readback, and the APNs wake. The `curriculum` group was
 //! folded in from the short-lived `bacchetta-curriculum` crate
@@ -127,6 +127,184 @@ pub fn specs() -> Vec<ToolSpec> {
             input: obj_schema(&[device_id()], &["device_id"]),
             annotations: read_ann(),
             kind: Kind::Read,
+        },
+        ToolSpec {
+            name: "bacchetta_usb_devices",
+            group: "usb",
+            description: "Census the devices attached over USB right now (the usbmux attach list): UDID, connection type, and whether bacchetta holds a pair record for each. Read-only and ungated; live hardware state, not the inventory.",
+            input: obj_schema(&[], &[]),
+            annotations: read_ann(),
+            kind: Kind::Read,
+        },
+        ToolSpec {
+            name: "bacchetta_usb_device_get",
+            group: "usb",
+            description: "Read one attached device's live USB state: pairing, the Setup Assistant window, supervision as the device itself reports it, and the capabilities that state declares. Read-only and ungated; the device is the source, never the operator.",
+            input: obj_schema(&[("udid", string_prop())], &["udid"]),
+            annotations: read_ann(),
+            kind: Kind::Read,
+        },
+        ToolSpec {
+            name: "bacchetta_supervision_identities",
+            group: "usb",
+            description: "List the supervision identities held in this home: organization names and certificate fingerprints. Key material is never served. Read-only and ungated.",
+            input: obj_schema(&[], &[]),
+            annotations: read_ann(),
+            kind: Kind::Read,
+        },
+        ToolSpec {
+            name: "bacchetta_usb_pair",
+            group: "usb",
+            description: "Pair this host with an attached device (the device asks its user to trust the host). A mutation: requires operator approval and the device's usb_attach_census capability. Stores the pair record at 0600 under the home; an existing record is validated instead of re-pairing.",
+            input: obj_schema(
+                &[device_id(), (APPROVAL, approval_prop())],
+                &["device_id", APPROVAL],
+            ),
+            annotations: write_ann(false, false),
+            kind: Kind::Mutation(Action::UsbPair),
+        },
+        ToolSpec {
+            name: "bacchetta_supervision_identity_create",
+            group: "usb",
+            description: "Mint a supervision identity (self-signed X.509 keybag) for an organization, held at 0600 under the home. A mutation: requires operator approval. Refuses to overwrite an existing identity for the organization.",
+            input: obj_schema(
+                &[("org_name", string_prop()), (APPROVAL, approval_prop())],
+                &["org_name", APPROVAL],
+            ),
+            annotations: write_ann(false, false),
+            kind: Kind::Mutation(Action::SupervisionIdentityCreate),
+        },
+        ToolSpec {
+            name: "bacchetta_usb_prepare",
+            group: "usb",
+            description: "Prepare a device sitting in its Setup Assistant window: write the cloud configuration that supervises it under an organization whose identity this home holds, skipping the named Setup panes (a default bench list when none are named). A mutation: requires operator approval and the device's prepare_supervise capability.",
+            input: obj_schema(
+                &[
+                    device_id(),
+                    ("org_name", string_prop()),
+                    (
+                        "skip_setup",
+                        json!({"type": "array", "items": {"type": "string"}}),
+                    ),
+                    (APPROVAL, approval_prop()),
+                ],
+                &["device_id", "org_name", APPROVAL],
+            ),
+            annotations: write_ann(false, true),
+            kind: Kind::Mutation(Action::UsbPrepare),
+        },
+        ToolSpec {
+            name: "bacchetta_usb_install_profile",
+            group: "usb",
+            description: "Install a configuration profile from a host path (bounded at 1 MiB). Silent when the device's state allows (supervised via escalation, or the Setup Assistant window); otherwise the device asks its user. A mutation: requires operator approval and the device's profile_install_interactive capability. MDM/SCEP enrollment profiles belong to the MDM path, not this one.",
+            input: obj_schema(
+                &[
+                    device_id(),
+                    ("profile_path", string_prop()),
+                    (APPROVAL, approval_prop()),
+                ],
+                &["device_id", "profile_path", APPROVAL],
+            ),
+            annotations: write_ann(false, false),
+            kind: Kind::Mutation(Action::UsbProfileInstall),
+        },
+        ToolSpec {
+            name: "bacchetta_usb_remove_profile",
+            group: "usb",
+            description: "Remove an installed configuration profile by its payload identifier. A mutation: requires operator approval and the device's profile_install_interactive capability.",
+            input: obj_schema(
+                &[
+                    device_id(),
+                    ("identifier", string_prop()),
+                    (APPROVAL, approval_prop()),
+                ],
+                &["device_id", "identifier", APPROVAL],
+            ),
+            annotations: write_ann(false, false),
+            kind: Kind::Mutation(Action::UsbProfileRemove),
+        },
+        ToolSpec {
+            name: "bacchetta_usb_erase",
+            group: "usb",
+            description: "Erase all content and settings on a device (the MCInstall erase, not a firmware restore). Destructive: requires operator approval and the device's erase_device_usb capability. Find My sign-out is the owner's precondition and is never touched by this tool.",
+            input: obj_schema(
+                &[
+                    device_id(),
+                    ("preserve_data_plan", json!({"type": "boolean"})),
+                    ("disallow_proximity_setup", json!({"type": "boolean"})),
+                    (APPROVAL, approval_prop()),
+                ],
+                &["device_id", APPROVAL],
+            ),
+            annotations: write_ann(true, true),
+            kind: Kind::Mutation(Action::UsbErase),
+        },
+        ToolSpec {
+            name: "bacchetta_usb_install_app",
+            group: "usb",
+            description: "Install an .ipa from a host path (bounded at 64 MiB): staged onto the device over AFC, installed through installation_proxy. A mutation: requires operator approval and the device's app_install_usb capability.",
+            input: obj_schema(
+                &[
+                    device_id(),
+                    ("app_path", string_prop()),
+                    (APPROVAL, approval_prop()),
+                ],
+                &["device_id", "app_path", APPROVAL],
+            ),
+            annotations: write_ann(false, false),
+            kind: Kind::Mutation(Action::UsbInstallApp),
+        },
+        ToolSpec {
+            name: "bacchetta_usb_backup",
+            group: "usb",
+            description: "Back the device up into this home's backup store (usb/backups/<UDID>/, MobileSync layout). A mutation of host state: requires operator approval and the device's backup_usb capability.",
+            input: obj_schema(
+                &[device_id(), (APPROVAL, approval_prop())],
+                &["device_id", APPROVAL],
+            ),
+            annotations: write_ann(false, false),
+            kind: Kind::Mutation(Action::UsbBackup),
+        },
+        ToolSpec {
+            name: "bacchetta_usb_restore_backup",
+            group: "usb",
+            description: "Restore this home's held backup onto the device. Destructive to device state: requires operator approval and the device's restore_backup_usb capability; refuses when no backup is held.",
+            input: obj_schema(
+                &[device_id(), (APPROVAL, approval_prop())],
+                &["device_id", APPROVAL],
+            ),
+            annotations: write_ann(true, true),
+            kind: Kind::Mutation(Action::UsbRestoreBackup),
+        },
+        ToolSpec {
+            name: "bacchetta_usb_set_name",
+            group: "usb",
+            description: "Set the device's name (the lockdown DeviceName value). A mutation: requires operator approval and the device's device_naming capability.",
+            input: obj_schema(
+                &[
+                    device_id(),
+                    ("name", string_prop()),
+                    (APPROVAL, approval_prop()),
+                ],
+                &["device_id", "name", APPROVAL],
+            ),
+            annotations: write_ann(true, false),
+            kind: Kind::Mutation(Action::UsbSetName),
+        },
+        ToolSpec {
+            name: "bacchetta_usb_os_restore",
+            group: "usb",
+            description: "Restore firmware from an extracted IPSW layout directory (BuildManifest.plist plus the components it names): personalized through the TSS transport, then the restored conversation serves the components the device requests. Destructive: requires operator approval and the device's os_restore_usb capability.",
+            input: obj_schema(
+                &[
+                    device_id(),
+                    ("ipsw_path", string_prop()),
+                    (APPROVAL, approval_prop()),
+                ],
+                &["device_id", "ipsw_path", APPROVAL],
+            ),
+            annotations: write_ann(true, true),
+            kind: Kind::Mutation(Action::UsbOsRestore),
         },
         ToolSpec {
             name: "bacchetta_device_register",
@@ -254,7 +432,7 @@ pub fn specs() -> Vec<ToolSpec> {
                 &[
                     (
                         "action",
-                        json!({"type": "string", "enum": ["register_device", "enroll_device", "package_install", "package_update", "reboot", "push_wake", "registry_define", "registry_enroll", "custody_issue", "custody_return", "custody_transfer", "registry_lifecycle"]}),
+                        json!({"type": "string", "enum": ["register_device", "enroll_device", "package_install", "package_update", "reboot", "push_wake", "registry_define", "registry_enroll", "custody_issue", "custody_return", "custody_transfer", "registry_lifecycle", "workflow_start", "workflow_step", "workflow_abandon", "usb_pair", "supervision_identity_create", "usb_prepare", "usb_profile_install", "usb_profile_remove", "usb_install_app", "usb_backup", "usb_restore_backup", "usb_erase", "usb_os_restore", "usb_set_name"]}),
                     ),
                     device_id(),
                     (APPROVAL, approval_prop()),
@@ -603,13 +781,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn surface_is_thirty_two_tools_uniquely_named_and_prefixed() {
+    fn surface_is_forty_six_tools_uniquely_named_and_prefixed() {
         let all = specs();
-        assert_eq!(all.len(), 32);
+        assert_eq!(all.len(), 46);
         let mut names: Vec<&str> = all.iter().map(|s| s.name).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 32);
+        assert_eq!(names.len(), 46);
         assert!(names.iter().all(|n| n.starts_with("bacchetta_")));
     }
 
@@ -654,7 +832,7 @@ mod tests {
     }
 
     #[test]
-    fn groups_are_the_nine_declared() {
+    fn groups_are_the_ten_declared() {
         let mut groups: Vec<&str> = specs().iter().map(|s| s.group).collect();
         groups.sort_unstable();
         groups.dedup();
@@ -669,6 +847,7 @@ mod tests {
                 "packages",
                 "power",
                 "registry",
+                "usb",
                 "workflow"
             ]
         );
@@ -688,11 +867,19 @@ mod tests {
         // (7 tools) as the stated reason: the landed 32-tool
         // payload measures ~5,498 tokens, and the bound stays
         // a hard test, not a hope. Recorded in the CHANGELOG.
+        // Amended to 7,500 for 0.5.0 with the usb group
+        // (9 tools) as the stated reason: the landed 41-tool
+        // payload measures ~7,286 tokens (29,146 bytes) at the
+        // Rung 2 landing point; the remaining Rung 3–4 tools
+        // land inside this bound or amend it again with their
+        // own measurement. Amended to 8,500 at Rung 3: the
+        // 45-tool payload measures ~8,093 tokens (32,373
+        // bytes); one tool remains (Rung 4) inside the bound.
         let payload = serde_json::to_string(&tool_definitions()).expect("serialize tools");
         let estimated_tokens = payload.len() / 4;
         assert!(
-            estimated_tokens <= 6000,
-            "tools/list payload ~{estimated_tokens} tokens exceeds the 6,000 budget ({} bytes)",
+            estimated_tokens <= 8500,
+            "tools/list payload ~{estimated_tokens} tokens exceeds the 8,500 budget ({} bytes)",
             payload.len()
         );
     }

@@ -37,6 +37,19 @@ pub enum Action {
     WorkflowStart,
     WorkflowStep,
     WorkflowAbandon,
+    // The USB provisioning family (Phase 2). Each verb maps to
+    // the capability the device's attachment state declares.
+    UsbPair,
+    SupervisionIdentityCreate,
+    UsbPrepare,
+    UsbProfileInstall,
+    UsbProfileRemove,
+    UsbInstallApp,
+    UsbBackup,
+    UsbRestoreBackup,
+    UsbErase,
+    UsbOsRestore,
+    UsbSetName,
 }
 
 impl Action {
@@ -57,6 +70,17 @@ impl Action {
             "workflow_start" => Some(Action::WorkflowStart),
             "workflow_step" => Some(Action::WorkflowStep),
             "workflow_abandon" => Some(Action::WorkflowAbandon),
+            "usb_pair" => Some(Action::UsbPair),
+            "supervision_identity_create" => Some(Action::SupervisionIdentityCreate),
+            "usb_prepare" => Some(Action::UsbPrepare),
+            "usb_profile_install" => Some(Action::UsbProfileInstall),
+            "usb_profile_remove" => Some(Action::UsbProfileRemove),
+            "usb_install_app" => Some(Action::UsbInstallApp),
+            "usb_backup" => Some(Action::UsbBackup),
+            "usb_restore_backup" => Some(Action::UsbRestoreBackup),
+            "usb_erase" => Some(Action::UsbErase),
+            "usb_os_restore" => Some(Action::UsbOsRestore),
+            "usb_set_name" => Some(Action::UsbSetName),
             _ => None,
         }
     }
@@ -78,6 +102,17 @@ impl Action {
             Action::WorkflowStart => "workflow_start",
             Action::WorkflowStep => "workflow_step",
             Action::WorkflowAbandon => "workflow_abandon",
+            Action::UsbPair => "usb_pair",
+            Action::SupervisionIdentityCreate => "supervision_identity_create",
+            Action::UsbPrepare => "usb_prepare",
+            Action::UsbProfileInstall => "usb_profile_install",
+            Action::UsbProfileRemove => "usb_profile_remove",
+            Action::UsbInstallApp => "usb_install_app",
+            Action::UsbBackup => "usb_backup",
+            Action::UsbRestoreBackup => "usb_restore_backup",
+            Action::UsbErase => "usb_erase",
+            Action::UsbOsRestore => "usb_os_restore",
+            Action::UsbSetName => "usb_set_name",
         }
     }
 
@@ -96,6 +131,13 @@ impl Action {
     /// A push wake asks the device to check in — any enrolled
     /// device declares diagnostics, and that is the floor the
     /// wake requires.
+    /// The USB actions map onto the attachment-state ladder:
+    /// pairing needs only the attach census (any attached
+    /// device declares it), profile verbs ride the interactive
+    /// floor (the backend escalates to silent when the state
+    /// allows), and creating a supervision identity targets
+    /// the home — a host artefact, guarded by the approval
+    /// alone, like the registry actions.
     pub fn required_capability(&self) -> Option<Capability> {
         match self {
             Action::RegisterDevice
@@ -108,11 +150,22 @@ impl Action {
             | Action::RegistryLifecycle
             | Action::WorkflowStart
             | Action::WorkflowStep
-            | Action::WorkflowAbandon => None,
+            | Action::WorkflowAbandon
+            | Action::SupervisionIdentityCreate => None,
             Action::PackageInstall => Some(Capability::PackageInstall),
             Action::PackageUpdate => Some(Capability::PackageUpdate),
             Action::Reboot => Some(Capability::Reboot),
             Action::PushWake => Some(Capability::Diagnostics),
+            Action::UsbPair => Some(Capability::UsbAttachCensus),
+            Action::UsbPrepare => Some(Capability::PrepareSupervise),
+            Action::UsbProfileInstall => Some(Capability::ProfileInstallInteractive),
+            Action::UsbProfileRemove => Some(Capability::ProfileInstallInteractive),
+            Action::UsbInstallApp => Some(Capability::AppInstallUsb),
+            Action::UsbBackup => Some(Capability::BackupUsb),
+            Action::UsbRestoreBackup => Some(Capability::RestoreBackupUsb),
+            Action::UsbErase => Some(Capability::EraseDeviceUsb),
+            Action::UsbOsRestore => Some(Capability::OsRestoreUsb),
+            Action::UsbSetName => Some(Capability::DeviceNaming),
         }
     }
 }
@@ -283,6 +336,7 @@ mod tests {
             platform,
             transport: "test".to_string(),
             enrollment,
+            usb: None,
         }
     }
 

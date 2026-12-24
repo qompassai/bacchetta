@@ -29,8 +29,14 @@ see `docs/registry.md`) — and, since 0.4.0, the **workflow**
 group: the procedures layer (data-driven SOP templates whose
 steps are discharged by a read tool, a gated mutation, a
 person, or a named external system, with a gated run record
-as the audit trail; see `docs/workflows.md`). Thirty-two
-tools in nine role-shaped groups (the trigger-scoped loading
+as the audit trail; see `docs/workflows.md`) — and, since
+0.5.0, the **usb** group: the clean-room USB provisioning
+backend (usbmux/lockdown pairing, supervision identities and
+MCInstall prepare, profile and app installation, backup and
+restore, gated erase, and IPSW restore behind a TSS seam),
+plus the console transport for operator faces
+(`docs/console-transport-2026-12-23.md`). Forty-six
+tools in ten role-shaped groups (the trigger-scoped loading
 groupings):
 
 | Group | Tools | Access |
@@ -43,6 +49,7 @@ groupings):
 | curriculum | `bacchetta_curriculum_obligations`, `bacchetta_curriculum_risks`, `bacchetta_curriculum_evidence`, `bacchetta_curriculum_tasks` | read-only, ungated |
 | registry | `bacchetta_registry_assets`, `bacchetta_registry_asset`, `bacchetta_registry_alerts`, `bacchetta_registry_define`, `bacchetta_registry_enroll`, `bacchetta_registry_issue`, `bacchetta_registry_return`, `bacchetta_registry_transfer`, `bacchetta_registry_lifecycle` | reads ungated; mutations gated |
 | workflow | `bacchetta_workflow_templates`, `bacchetta_workflow_template`, `bacchetta_workflow_runs`, `bacchetta_workflow_run`, `bacchetta_workflow_start`, `bacchetta_workflow_step`, `bacchetta_workflow_abandon` | reads ungated; mutations gated |
+| usb | `bacchetta_usb_devices`, `bacchetta_usb_device_get`, `bacchetta_supervision_identities`, `bacchetta_usb_pair`, `bacchetta_supervision_identity_create`, `bacchetta_usb_prepare`, `bacchetta_usb_install_profile`, `bacchetta_usb_remove_profile`, `bacchetta_usb_erase`, `bacchetta_usb_install_app`, `bacchetta_usb_backup`, `bacchetta_usb_restore_backup`, `bacchetta_usb_set_name`, `bacchetta_usb_os_restore` | reads ungated; mutations gated |
 | gate | `bacchetta_gate_check` | read-only verdict |
 
 Every tool is annotated from birth; every input schema is an

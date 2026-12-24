@@ -147,6 +147,22 @@ fn holder_arg(args: &Value) -> Result<crate::registry::Holder, CallToolResult> {
     })
 }
 
+/// Read a configuration profile payload from a host path,
+/// bounded: profiles are documents, not disk images.
+fn read_profile_payload(path: &str) -> Result<Vec<u8>, CallToolResult> {
+    const MAX_PROFILE_BYTES: u64 = 1024 * 1024;
+    let meta = std::fs::metadata(path)
+        .map_err(|e| typed_error("profile_unreadable", &format!("cannot stat {path}: {e}")))?;
+    if meta.len() > MAX_PROFILE_BYTES {
+        return Err(typed_error(
+            "profile_too_large",
+            &format!("profile at {path} exceeds the {MAX_PROFILE_BYTES}-byte bound"),
+        ));
+    }
+    std::fs::read(path)
+        .map_err(|e| typed_error("profile_unreadable", &format!("cannot read {path}: {e}")))
+}
+
 fn acceptance_for(approval: &Approval, plan: String, at: &str) -> crate::registry::Acceptance {
     crate::registry::Acceptance::new(
         &approval.approved_by,
@@ -640,6 +656,7 @@ pub struct BacchettaServer {
     registry_error: Option<String>,
     workflows: Arc<Mutex<Option<WorkflowStore>>>,
     workflows_error: Option<String>,
+    usb: Arc<crate::usb::UsbLockdownBackend>,
 }
 
 impl BacchettaServer {
@@ -650,6 +667,27 @@ impl BacchettaServer {
     /// As `new`, with the curriculum artefact root resolved from
     /// an explicit override (the binary's `--root`).
     pub fn with_artefact_root(store: Store, artefacts: ArtefactRoot) -> BacchettaServer {
+        let home = store.home_dir();
+        let usb = Arc::new(crate::usb::UsbLockdownBackend::new(&home));
+        BacchettaServer::assemble(store, artefacts, usb)
+    }
+
+    /// As `with_artefact_root`, with a caller-supplied USB
+    /// backend — the fixture suites serve the server against
+    /// the simulated device stack through this constructor.
+    pub fn with_usb_backend(
+        store: Store,
+        artefacts: ArtefactRoot,
+        usb: crate::usb::UsbLockdownBackend,
+    ) -> BacchettaServer {
+        BacchettaServer::assemble(store, artefacts, Arc::new(usb))
+    }
+
+    fn assemble(
+        store: Store,
+        artefacts: ArtefactRoot,
+        usb: Arc<crate::usb::UsbLockdownBackend>,
+    ) -> BacchettaServer {
         let home = store.home_dir();
         // The registry loads beside the inventory. A load
         // failure is recorded, not hidden: the registry tools
@@ -677,10 +715,14 @@ impl BacchettaServer {
             registry_error,
             workflows: Arc::new(Mutex::new(workflows)),
             workflows_error,
+            usb,
         }
     }
 
-    async fn call_tool(&self, name: &str, args: &Value) -> CallToolResult {
+    /// The one dispatch every tool call runs — the protocol
+    /// handler calls it, and the fixture suites call it to
+    /// exercise tools end to end without a transport.
+    pub async fn call_tool(&self, name: &str, args: &Value) -> CallToolResult {
         let Some(spec) = catalog::spec_named(name) else {
             return text_result(&json!({"error": "unknown tool"}), true);
         };
@@ -885,6 +927,213 @@ impl BacchettaServer {
     /// for device mutations; an allow builds the `Acceptance`
     /// the core stores, applies the transition, and persists.
     /// A denial — or a core refusal — changes nothing on disk.
+    /// The USB provisioning mutations (Phase 2). The gate
+    /// discipline is identical to every other family's:
+    /// capability first (against the device's freshly overlaid
+    /// attachment state), then the approval, verified when the
+    /// server holds a key. Only an Allow reaches the backend.
+    /// Each success records its acceptance — plan string and
+    /// hash — in the result, and refreshes the stored USB
+    /// block from the device.
+    async fn usb_mutation(&self, action: Action, args: &Value) -> CallToolResult {
+        let mut approval = Approval::from_args(args);
+        if action == Action::SupervisionIdentityCreate {
+            // Device-less: the subject is the organization.
+            let Some(org) = str_arg(args, "org_name").filter(|s| !s.trim().is_empty()) else {
+                return typed_error(
+                    "invalid_argument",
+                    "supervision_identity_create requires `org_name`",
+                );
+            };
+            if let Some(a) = &mut approval {
+                self.mdm.verify(action, Some(org), a);
+            }
+            let verdict =
+                gate::decide_with_policy(action, None, approval.as_ref(), self.mdm.policy());
+            if let Decision::Deny { code, reason } = verdict {
+                return text_result(&json!({"error": {"code": code, "message": reason}}), true);
+            }
+            let approved = approval.expect("an Allow implies a presented approval");
+            let (plan, _hash) = crate::usb::plan_for(action.as_str(), org, args);
+            let acceptance = acceptance_for(&approved, plan, &now_iso());
+            let store = crate::usb::supervision::SupervisionStore::new(self.usb.home());
+            return match store.create(org) {
+                Ok(identity) => match identity.public_summary() {
+                    Ok(summary) => text_result(
+                        &json!({"identity": summary, "acceptance": acceptance}),
+                        false,
+                    ),
+                    Err(e) => text_result(&e.to_json(), true),
+                },
+                Err(e) => text_result(&e.to_json(), true),
+            };
+        }
+        let Some(device) = self.resolve(args).await else {
+            return typed_error(
+                "device_not_found",
+                "no device registered with the given device_id",
+            );
+        };
+        if let Some(a) = &mut approval {
+            self.mdm.verify(action, Some(&device.id), a);
+        }
+        let verdict =
+            gate::decide_with_policy(action, Some(&device), approval.as_ref(), self.mdm.policy());
+        if let Decision::Deny { code, reason } = verdict {
+            return text_result(&json!({"error": {"code": code, "message": reason}}), true);
+        }
+        let approved = approval.expect("an Allow implies a presented approval");
+        let (plan, _hash) = crate::usb::plan_for(action.as_str(), &device.id, args);
+        let acceptance = acceptance_for(&approved, plan, &now_iso());
+        let udid = device.transport.clone();
+        let outcome: Result<Value, crate::usb::transport::UsbError> = match action {
+            Action::UsbPair => match self.usb.pair(&udid).await {
+                Ok(record) => Ok(json!({
+                    "paired": true,
+                    "pair_record": record.public_summary(),
+                })),
+                Err(e) => Err(e),
+            },
+            Action::UsbPrepare => {
+                let Some(org) = str_arg(args, "org_name").filter(|s| !s.trim().is_empty()) else {
+                    return typed_error("invalid_argument", "usb_prepare requires `org_name`");
+                };
+                let skip: Vec<String> = args
+                    .get("skip_setup")
+                    .and_then(Value::as_array)
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_else(crate::usb::mcinstall::default_skip_setup);
+                match self.usb.prepare(&udid, org, &skip).await {
+                    Ok(identity) => match identity.public_summary() {
+                        Ok(summary) => Ok(json!({
+                            "prepared": true,
+                            "organization": org,
+                            "identity": summary,
+                        })),
+                        Err(e) => Err(e),
+                    },
+                    Err(e) => Err(e),
+                }
+            }
+            Action::UsbProfileInstall => {
+                let Some(path) = str_arg(args, "profile_path").filter(|s| !s.trim().is_empty())
+                else {
+                    return typed_error(
+                        "invalid_argument",
+                        "usb_profile_install requires `profile_path`",
+                    );
+                };
+                match read_profile_payload(path) {
+                    Ok(payload) => match self.usb.install_profile(&udid, &payload).await {
+                        Ok(mode) => Ok(json!({"installed": true, "mode": mode})),
+                        Err(e) => Err(e),
+                    },
+                    Err(result) => return result,
+                }
+            }
+            Action::UsbProfileRemove => {
+                let Some(identifier) = str_arg(args, "identifier").filter(|s| !s.trim().is_empty())
+                else {
+                    return typed_error(
+                        "invalid_argument",
+                        "usb_profile_remove requires `identifier`",
+                    );
+                };
+                match self.usb.remove_profile(&udid, identifier).await {
+                    Ok(()) => Ok(json!({"removed": true, "identifier": identifier})),
+                    Err(e) => Err(e),
+                }
+            }
+            Action::UsbErase => {
+                let preserve = args
+                    .get("preserve_data_plan")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                let disallow = args
+                    .get("disallow_proximity_setup")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                match self.usb.erase_device(&udid, preserve, disallow).await {
+                    Ok(()) => Ok(json!({"erased": true})),
+                    Err(e) => Err(e),
+                }
+            }
+            Action::UsbInstallApp => {
+                let Some(path) = str_arg(args, "app_path").filter(|s| !s.trim().is_empty()) else {
+                    return typed_error("invalid_argument", "usb_install_app requires `app_path`");
+                };
+                match self
+                    .usb
+                    .install_app(&udid, std::path::Path::new(path))
+                    .await
+                {
+                    Ok(device_path) => Ok(json!({"installed": true, "device_path": device_path})),
+                    Err(e) => Err(e),
+                }
+            }
+            Action::UsbBackup => match self.usb.backup_device(&udid).await {
+                Ok(outcome) => Ok(json!({
+                    "backed_up": true,
+                    "files": outcome.files,
+                    "bytes": outcome.bytes,
+                })),
+                Err(e) => Err(e),
+            },
+            Action::UsbRestoreBackup => match self.usb.restore_backup(&udid).await {
+                Ok(files) => Ok(json!({"restored": true, "files": files})),
+                Err(e) => Err(e),
+            },
+            Action::UsbSetName => {
+                let Some(name) = str_arg(args, "name").filter(|s| !s.trim().is_empty()) else {
+                    return typed_error("invalid_argument", "usb_set_name requires `name`");
+                };
+                match self.usb.set_device_name(&udid, name).await {
+                    Ok(()) => Ok(json!({"named": true, "device_name": name})),
+                    Err(e) => Err(e),
+                }
+            }
+            Action::UsbOsRestore => {
+                let Some(path) = str_arg(args, "ipsw_path").filter(|s| !s.trim().is_empty()) else {
+                    return typed_error("invalid_argument", "usb_os_restore requires `ipsw_path`");
+                };
+                match self.usb.restore_os(&udid, std::path::Path::new(path)).await {
+                    Ok(outcome) => Ok(json!({
+                        "restored": true,
+                        "ticket_fingerprint": outcome.ticket_fingerprint,
+                        "components_sent": outcome.components_sent,
+                        "final_progress": outcome.final_progress,
+                    })),
+                    Err(e) => Err(e),
+                }
+            }
+            _ => {
+                return typed_error(
+                    "invalid_action",
+                    "the action is not a USB mutation this rung serves",
+                );
+            }
+        };
+        match outcome {
+            Ok(mut body) => {
+                // Refresh the stored USB block from the device
+                // the verb just changed.
+                if let Ok(view) = self.usb.device_state(&udid).await {
+                    let mut store = self.store.lock().await;
+                    let _ = store.update_usb(&device.id, view.state);
+                }
+                body["acceptance"] =
+                    serde_json::to_value(&acceptance).expect("acceptance serializes");
+                text_result(&body, false)
+            }
+            Err(e) => text_result(&e.to_json(), true),
+        }
+    }
+
     async fn registry_mutation(&self, action: Action, args: &Value) -> CallToolResult {
         let mut approval = Approval::from_args(args);
         // The verified channel binds a token to its subject:
@@ -1058,6 +1307,72 @@ impl BacchettaServer {
             "bacchetta_registry_assets"
             | "bacchetta_registry_asset"
             | "bacchetta_registry_alerts" => return self.registry_read(name, args).await,
+            "bacchetta_usb_devices" => match self.usb.attach_census().await {
+                Ok(devices) => {
+                    let pair_store = crate::usb::pairrecord::PairRecordStore::new(self.usb.home());
+                    let entries: Vec<Value> = devices
+                        .iter()
+                        .map(|d| {
+                            let mut entry = json!({
+                                "device_id": d.device_id,
+                                "udid": d.udid,
+                                "connection_type": d.connection_type,
+                                "product_id": d.product_id,
+                            });
+                            match pair_store.load(&d.udid) {
+                                Ok(record) => {
+                                    entry["paired"] = json!(record.is_some());
+                                }
+                                Err(e) => {
+                                    entry["paired"] = json!(false);
+                                    entry["pair_record_error"] = json!(e.code);
+                                }
+                            }
+                            entry
+                        })
+                        .collect();
+                    text_result(&json!({"total": entries.len(), "devices": entries}), false)
+                }
+                Err(e) => text_result(&e.to_json(), true),
+            },
+            "bacchetta_usb_device_get" => {
+                let Some(udid) = str_arg(args, "udid") else {
+                    return typed_error("invalid_argument", "usb_device_get requires `udid`");
+                };
+                match self.usb.device_state(udid).await {
+                    Ok(view) => {
+                        let caps: Vec<&str> = crate::capability::usb_capabilities_for(&view.state)
+                            .iter()
+                            .map(crate::capability::Capability::as_str)
+                            .collect();
+                        text_result(
+                            &json!({
+                                "udid": view.udid,
+                                "attached": view.attached,
+                                "paired": view.state.paired,
+                                "in_setup_assistant": view.state.in_setup_assistant,
+                                "supervised": view.state.supervised,
+                                "supervision_org_fingerprint": view.state.supervision_org_fingerprint,
+                                "device_name": view.state.device_name,
+                                "product_type": view.state.product_type,
+                                "build_version": view.state.build_version,
+                                "capabilities": caps,
+                            }),
+                            false,
+                        )
+                    }
+                    Err(e) => text_result(&e.to_json(), true),
+                }
+            }
+            "bacchetta_supervision_identities" => {
+                let store = crate::usb::supervision::SupervisionStore::new(self.usb.home());
+                match store.list() {
+                    Ok(list) => {
+                        text_result(&json!({"total": list.len(), "identities": list}), false)
+                    }
+                    Err(e) => text_result(&e.to_json(), true),
+                }
+            }
             "bacchetta_device_list" => {
                 let limit =
                     args.get("limit")
@@ -1182,6 +1497,22 @@ impl BacchettaServer {
     async fn mutation(&self, action: Action, args: &Value) -> CallToolResult {
         if matches!(
             action,
+            Action::UsbPair
+                | Action::SupervisionIdentityCreate
+                | Action::UsbPrepare
+                | Action::UsbProfileInstall
+                | Action::UsbProfileRemove
+                | Action::UsbErase
+                | Action::UsbInstallApp
+                | Action::UsbBackup
+                | Action::UsbRestoreBackup
+                | Action::UsbSetName
+                | Action::UsbOsRestore
+        ) {
+            return self.usb_mutation(action, args).await;
+        }
+        if matches!(
+            action,
             Action::RegistryDefine
                 | Action::RegistryEnroll
                 | Action::CustodyIssue
@@ -1258,6 +1589,19 @@ impl BacchettaServer {
             }
             Action::WorkflowStart | Action::WorkflowStep | Action::WorkflowAbandon => {
                 unreachable!("workflow actions branch at the top of mutation()")
+            }
+            Action::UsbPair
+            | Action::SupervisionIdentityCreate
+            | Action::UsbPrepare
+            | Action::UsbProfileInstall
+            | Action::UsbProfileRemove
+            | Action::UsbInstallApp
+            | Action::UsbBackup
+            | Action::UsbRestoreBackup
+            | Action::UsbErase
+            | Action::UsbOsRestore
+            | Action::UsbSetName => {
+                unreachable!("USB actions branch at the top of mutation()")
             }
         };
         match outcome {
@@ -1400,10 +1744,35 @@ impl BacchettaServer {
 
     async fn resolve(&self, args: &Value) -> Option<DeviceRecord> {
         let id = str_arg(args, "device_id")?;
-        let store = self.store.lock().await;
-        let mut record = store.get(id).cloned()?;
+        let mut record = {
+            let store = self.store.lock().await;
+            store.get(id).cloned()?
+        };
         self.overlay_enrollment(&mut record);
+        self.overlay_usb(&mut record).await;
         Some(record)
+    }
+
+    /// The device is authoritative for a USB-managed record's
+    /// attachment state (the `overlay_enrollment` discipline,
+    /// one channel over): the stored block is the last read,
+    /// this refreshes it when the device answers. Applies to
+    /// iOS records whose transport names an attached device —
+    /// including records the USB backend has not censused yet,
+    /// whose first attachment is what makes the pair verb's
+    /// census capability declarable. A device that does not
+    /// answer leaves the stored state standing — the live read
+    /// tool (`bacchetta_usb_device_get`) is the surface that
+    /// reports transport failures.
+    async fn overlay_usb(&self, record: &mut DeviceRecord) {
+        if record.platform != Platform::Ios {
+            return;
+        }
+        if let Ok(view) = self.usb.device_state(&record.transport).await
+            && view.attached
+        {
+            record.usb = Some(view.state);
+        }
     }
 
     /// The MDM state is authoritative for an iOS device's
@@ -1486,6 +1855,7 @@ impl BacchettaServer {
             platform,
             transport: transport.to_string(),
             enrollment,
+            usb: None,
         };
         let mut store = self.store.lock().await;
         match store.register(record.clone()) {
@@ -1575,6 +1945,7 @@ mod tests {
             platform: Platform::Android,
             transport: "192.0.2.1:5555".into(),
             enrollment: Enrollment::NotApplicable,
+            usb: None,
         }
     }
 
@@ -1585,6 +1956,7 @@ mod tests {
             platform: Platform::Ios,
             transport: "00008030-TESTUDID".into(),
             enrollment: Enrollment::EnrolledUnsupervised,
+            usb: None,
         }
     }
 

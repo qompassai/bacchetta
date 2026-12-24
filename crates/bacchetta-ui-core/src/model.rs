@@ -105,6 +105,7 @@ mod tests {
                 platform: Platform::Android,
                 transport: "192.0.2.10:5555".to_string(),
                 enrollment: Enrollment::NotApplicable,
+                usb: None,
             },
             DeviceRecord {
                 id: "iphone".to_string(),
@@ -112,6 +113,7 @@ mod tests {
                 platform: Platform::Ios,
                 transport: "00008110-0000000000000000".to_string(),
                 enrollment: Enrollment::EnrolledUnsupervised,
+                usb: None,
             },
         ]
     }

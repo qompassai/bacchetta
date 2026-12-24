@@ -41,12 +41,17 @@ impl View {
 }
 
 /// The gated actions an operator can compose into the queue, in
-/// display order.
-pub const COMPOSABLE_ACTIONS: [Action; 4] = [
+/// display order. The USB entries (Phase 2) evaluate against the
+/// device record's USB state block exactly as the server would;
+/// execution is always the server's, never the UI's.
+pub const COMPOSABLE_ACTIONS: [Action; 7] = [
     Action::PackageInstall,
     Action::PackageUpdate,
     Action::Reboot,
     Action::PushWake,
+    Action::UsbPair,
+    Action::UsbBackup,
+    Action::UsbErase,
 ];
 
 /// State of one read-only query (diagnostics or package list).
@@ -140,6 +145,7 @@ impl App {
                     platform: Platform::Android,
                     transport: "192.0.2.10:5555".to_string(),
                     enrollment: Enrollment::NotApplicable,
+                    usb: None,
                 },
                 DeviceRecord {
                     id: "desk-win".to_string(),
@@ -147,6 +153,7 @@ impl App {
                     platform: Platform::Windows,
                     transport: "desk-win.tailnet".to_string(),
                     enrollment: Enrollment::NotApplicable,
+                    usb: None,
                 },
                 DeviceRecord {
                     id: "iphone-15".to_string(),
@@ -154,6 +161,7 @@ impl App {
                     platform: Platform::Ios,
                     transport: "00008110-0000000000000000".to_string(),
                     enrollment: Enrollment::EnrolledSupervised,
+                    usb: None,
                 },
                 DeviceRecord {
                     id: "iphone-se".to_string(),
@@ -161,6 +169,7 @@ impl App {
                     platform: Platform::Ios,
                     transport: "00008110-1111111111111111".to_string(),
                     enrollment: Enrollment::Unenrolled,
+                    usb: None,
                 },
             ],
             selected: 0,

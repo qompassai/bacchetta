@@ -154,6 +154,25 @@ impl Store {
         self.save()
     }
 
+    /// Replace a device's USB attachment block and persist —
+    /// the USB backend's reads and gated verbs refresh the
+    /// stored state they themselves established. An unknown id
+    /// is a refusal, never an implicit register.
+    pub fn update_usb(
+        &mut self,
+        id: &str,
+        usb: crate::capability::UsbState,
+    ) -> Result<(), StoreError> {
+        let Some(record) = self.inventory.devices.iter_mut().find(|d| d.id == id) else {
+            return Err(StoreError::new(
+                "device_not_found",
+                format!("no device registered with id {id}"),
+            ));
+        };
+        record.usb = Some(usb);
+        self.save()
+    }
+
     fn save(&self) -> Result<(), StoreError> {
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| {
@@ -199,6 +218,7 @@ mod tests {
             platform: Platform::Android,
             transport: "192.0.2.1:5555".to_string(),
             enrollment: Enrollment::NotApplicable,
+            usb: None,
         }
     }
 

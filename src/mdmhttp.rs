@@ -743,6 +743,7 @@ mod tests {
                 platform: crate::capability::Platform::Ios,
                 transport: "UDID-SIM-1".to_string(),
                 enrollment: Enrollment::Unenrolled,
+                usb: None,
             })
             .expect("register");
         let config = MdmConfig::for_test(&dir, "127.0.0.1:8443".parse().expect("addr"));
