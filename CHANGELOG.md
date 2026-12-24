@@ -1,4 +1,61 @@
 # Changelog
+## 0.5.0 — 2026-12-23
+
+The USB provisioning backend (Phase 2, rungs 1–5 of the
+Configurator-mechanism adaptation design): a new `usb` tool
+group (14 tools, 46 total, ten groups) implementing the
+bench provisioning channel clean-room in Rust — usbmux and
+lockdown pairing with a host identity and pair records held
+at 0600, TLS sessions with the paired device's certificate
+pinned byte-for-byte, supervision identities (host-minted
+X.509 keypairs) and the MCInstall service: prepare
+(cloud-configuration write with the skip-setup panes),
+Escalate challenge-response for silent profile operations
+on supervised devices, profile install/remove, erase. App
+installation stages over AFC into InstallationProxy;
+provisioning profiles ride Misagent; backup and restore
+speak mobilebackup2 into a per-device store (manifest
+plist + SHA-1-named payloads; the SQLite `Manifest.db`
+duplicate is not produced — no SQLite implementation is in
+the dependency set, and the restore path reads the plist).
+IPSW restore personalizes through a TSS seam: the fixture
+transport is the only one the tests construct; the live
+transport is bounded-subprocess curl, unexercised by
+design. Every mutation passes the same pure `decide()`
+gate, with the device record's USB state (read from the
+device, never operator-asserted) declaring the USB
+capabilities. Device records gain a `usb` state block
+(`#[serde(default)]`, so existing inventories load
+unchanged).
+
+The console surface (rung 5): `bacchetta console-serve`
+serves the same catalog over single-shot JSON-RPC/HTTPS
+with a host-held, fingerprint-pinned certificate (decision
+record: `docs/console-transport-2026-12-23.md`); the face
+core in bacchetta-ui-core is an approval **request**
+surface — it presents action, device, and plan hash, the
+operator mints the token on the host with
+`bacchetta approve`, and the face resubmits. No new minting
+path exists; the approval key never leaves the host; token
+semantics are unchanged. The TUI's composable actions gain
+the USB bench actions. Two TLS pump defects found by the
+console work were cured at the root in all three pumps
+(TLS 1.3 post-handshake flush ordering; `read_tls`
+tail-drop on multi-record payloads).
+
+The tools/list token budget was re-based twice during the
+build (6,000 → 7,500 at 41 tools, → 8,500 at 45 tools;
+the 46-tool payload measures ~8,093 tokens), each time
+with the measurement recorded in the budget test.
+
+Not in this release: the real-device round trip (Rung 6 —
+one physical iPhone through attach → pair → prepare →
+enroll) remains the open gate, together with the Stage 1
+push-certificate acts. No /opt deployment and no
+crates.io or MCP Registry republication accompany this
+version; `server.json`'s `packages[0].version` is
+unchanged, as ever, until a republication act moves it.
+
 ## 0.4.0 — 2026-12-22
 
 The workflow core: a new `workflow` tool group (7 tools, 32

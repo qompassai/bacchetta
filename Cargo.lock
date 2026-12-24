@@ -302,8 +302,9 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "bacchetta"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
+ "bacchetta-ui-core",
  "rmcp",
  "rustls",
  "rustls-pki-types",
@@ -315,7 +316,7 @@ dependencies = [
 
 [[package]]
 name = "bacchetta-gui"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bacchetta",
  "bacchetta-ui-core",
@@ -327,7 +328,7 @@ dependencies = [
 
 [[package]]
 name = "bacchetta-tui"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bacchetta",
  "bacchetta-ui-core",
@@ -339,9 +340,10 @@ dependencies = [
 
 [[package]]
 name = "bacchetta-ui-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bacchetta",
+ "rustls",
  "serde",
  "serde_json",
  "tokio",
@@ -4316,6 +4318,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "socket2"
+version = "0.6.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "softbuffer"
 version = "0.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4677,6 +4689,7 @@ dependencies = [
  "mio",
  "pin-project-lite",
  "signal-hook-registry",
+ "socket2",
  "tokio-macros",
  "windows-sys 0.61.2",
 ]
