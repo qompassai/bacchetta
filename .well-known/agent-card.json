@@ -5,9 +5,9 @@
         "description": "This agent's interface is MCP over stdio, not A2A. The card is a capability manifest and discovery record, not an A2A endpoint declaration; no A2A endpoint exists for this agent. The params carry the invocation facts a client config generator needs to wire this server from the card alone.",
         "params": {
           "generatedFrom": {
-            "date": "2026-12-16",
-            "generator": "gunsmith 0.13.0",
-            "sourceCommit": "7c3a8af"
+            "date": "2026-12-23",
+            "generator": "gunsmith 0.15.0",
+            "sourceCommit": "1a8c7e6"
           },
           "implementation": "rmcp",
           "interface": "mcp",
@@ -43,7 +43,28 @@
             "bacchetta_registry_issue",
             "bacchetta_registry_lifecycle",
             "bacchetta_registry_return",
-            "bacchetta_registry_transfer"
+            "bacchetta_registry_transfer",
+            "bacchetta_supervision_identities",
+            "bacchetta_supervision_identity_create",
+            "bacchetta_usb_backup",
+            "bacchetta_usb_device_get",
+            "bacchetta_usb_devices",
+            "bacchetta_usb_erase",
+            "bacchetta_usb_install_app",
+            "bacchetta_usb_install_profile",
+            "bacchetta_usb_os_restore",
+            "bacchetta_usb_pair",
+            "bacchetta_usb_prepare",
+            "bacchetta_usb_remove_profile",
+            "bacchetta_usb_restore_backup",
+            "bacchetta_usb_set_name",
+            "bacchetta_workflow_abandon",
+            "bacchetta_workflow_run",
+            "bacchetta_workflow_runs",
+            "bacchetta_workflow_start",
+            "bacchetta_workflow_step",
+            "bacchetta_workflow_template",
+            "bacchetta_workflow_templates"
           ]
         },
         "required": false,
@@ -84,7 +105,15 @@
       ]
     },
     {
-      "description": "bacchetta_registry_alerts: Date-driven registry alerts: licence, seat, warranty, and certificate expiries plus overdue custody, as of `as_of` (default today) within `window_days` (default 30); bacchetta_registry_asset: Fetch one registry asset by key: record, model/category, current custody, and the append-only event log (bounded by `limit`) with its chain verification; bacchetta_registry_assets: List registry records: assets (default `view`) with lifecycle and current holder, or licences with their seats, or kits with member states; bacchetta_registry_define: Define registry vocabulary — a category (with its fieldset), model, licence, or kit — per `kind` and the `definition` object; bacchetta_registry_enroll: Enroll an asset under a cert-fingerprint or asset-tag key; bacchetta_registry_issue: Issue custody: one asset (`asset_key`), a whole kit as one act (`kit_id`), or a licence seat (`licence_id` + `seat_id`), to a holder; bacchetta_registry_lifecycle: Move an asset through its lifecycle: `snapshot` (enrolled → ready), `maintain_start` / `maintain_end`, or `retire` (terminal; an issued asset must be returned first); bacchetta_registry_return: Return custody: one asset (`asset_key`), a whole kit as one act (`kit_id`), or release a licence seat (`licence_id` + `seat_id`); bacchetta_registry_transfer: Transfer an issued asset's custody to a new holder, optionally resetting the expected return date (bacchetta_registry_alerts, bacchetta_registry_asset, bacchetta_registry_assets, bacchetta_registry_define, bacchetta_registry_enroll, bacchetta_registry_issue, bacchetta_registry_lifecycle, bacchetta_registry_return, bacchetta_registry_transfer).",
+      "description": "bacchetta_registry_alerts: Date-driven registry alerts: licence, seat, warranty, and certificate expiries plus overdue custody, as of `as_of` (bacchetta_registry_alerts, bacchetta_registry_asset, bacchetta_registry_assets, bacchetta_registry_define, bacchetta_registry_enroll, bacchetta_registry_issue, bacchetta_registry_lifecycle, bacchetta_registry_return, bacchetta_registry_transfer).",
+      "id": "bacchetta-surface",
+      "name": "bacchetta surface",
+      "tags": [
+        "mcp"
+      ]
+    },
+    {
+      "description": "bacchetta_supervision_identities: List the supervision identities held in this home: organization names and certificate fingerprints; bacchetta_supervision_identity_create: Mint a supervision identity (self-signed X; bacchetta_usb_backup: Back the device up into this home's backup store (usb/backups/<UDID>/, MobileSync layout); bacchetta_usb_device_get: Read one attached device's live USB state: pairing, the Setup Assistant window, supervision as the device itself reports it, and the capabilities that state declares; bacchetta_usb_devices: Census the devices attached over USB right now (the usbmux attach list): UDID, connection type, and whether bacchetta holds a pair record for each; bacchetta_usb_erase: Erase all content and settings on a device (the MCInstall erase, not a firmware restore); bacchetta_usb_install_app: Install an; bacchetta_usb_install_profile: Install a configuration profile from a host path (bounded at 1 MiB); bacchetta_usb_os_restore: Restore firmware from an extracted IPSW layout directory (BuildManifest; bacchetta_usb_pair: Pair this host with an attached device (the device asks its user to trust the host); bacchetta_usb_prepare: Prepare a device sitting in its Setup Assistant window: write the cloud configuration that supervises it under an organization whose identity this home holds, skipping the named Setup panes (a default bench list when none are named); bacchetta_usb_remove_profile: Remove an installed configuration profile by its payload identifier; bacchetta_usb_restore_backup: Restore this home's held backup onto the device; bacchetta_usb_set_name: Set the device's name (the lockdown DeviceName value); bacchetta_workflow_abandon: Abandon an in-progress run (the procedure will not be finished); bacchetta_workflow_run: Fetch one workflow run with its step records joined to the template: each step's mode, discharging tool or owning system, decision, evidence, decider, and the gate plan hash; bacchetta_workflow_runs: List workflow runs (procedure instances), newest last; bacchetta_workflow_start: Start a run of a procedure template for a subject (a hire, a departing user, a device); bacchetta_workflow_step: Decide one step of an in-progress run: `completed` with a bounded evidence note, or `skipped` with the reason as evidence (manual and boundary steps only — a step a tool discharges cannot be skipped); bacchetta_workflow_template: Fetch one procedure template by id, with its steps in order; bacchetta_workflow_templates: List the standard operating procedure templates (provisioning, account, offboarding, peripherals) with every step's discharge mode: automated (a read tool evidences it), gated_action (a gated mutation does it), manual (a person does it), or boundary (a named external system owns it) (bacchetta_supervision_identities, bacchetta_supervision_identity_create, bacchetta_usb_backup, bacchetta_usb_device_get, bacchetta_usb_devices, bacchetta_usb_erase, bacchetta_usb_install_app, bacchetta_usb_install_profile, bacchetta_usb_os_restore, bacchetta_usb_pair, bacchetta_usb_prepare, bacchetta_usb_remove_profile, bacchetta_usb_restore_backup, bacchetta_usb_set_name, bacchetta_workflow_abandon, bacchetta_workflow_run, bacchetta_workflow_runs, bacchetta_workflow_start, bacchetta_workflow_step, bacchetta_workflow_template, bacchetta_workflow_templates).",
       "id": "bacchetta-surface",
       "name": "bacchetta surface",
       "tags": [
