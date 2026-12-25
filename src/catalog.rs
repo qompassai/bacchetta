@@ -1,8 +1,8 @@
 //! The declared tool surface. Schemas and annotations are born
 //! with the tools (Tiger Style MCP Rules 3 and 5): every input
 //! schema is an object with an explicit `properties` key, and
-//! every tool declares its access hints. The surface is 46
-//! tools in 10 role-shaped groups. Stage 1 adds the `mdm`
+//! every tool declares its access hints. The surface is 65
+//! tools in 11 role-shaped groups. Stage 1 adds the `mdm`
 //! group: the enrollment-profile generator, the command-queue
 //! readback, and the APNs wake. The `curriculum` group was
 //! folded in from the short-lived `bacchetta-curriculum` crate
@@ -757,6 +757,303 @@ pub fn specs() -> Vec<ToolSpec> {
             annotations: write_ann(false, false),
             kind: Kind::Mutation(Action::WorkflowAbandon),
         },
+        // The `intune` group (Intune-for-Apple module): an
+        // operator surface over the Microsoft Graph Intune API.
+        // Reads are ungated; every mutation passes the gate, and
+        // the destructive trio additionally requires the
+        // serial-retype confirmation the module enforces.
+        ToolSpec {
+            name: "bacchetta_intune_status",
+            group: "intune",
+            description: "Intune module state: configured?, transport kind (mock/live), beta on/off, granted-scope summary. Never returns credential material.",
+            input: obj_schema(&[], &[]),
+            annotations: read_ann(),
+            kind: Kind::Read,
+        },
+        ToolSpec {
+            name: "bacchetta_intune_device_list",
+            group: "intune",
+            description: "List Intune managed devices (iOS/iPadOS projection): id, name, serial, model, OS, compliance, supervision, enrollment type, declared capabilities. Filters: `compliance`, `supervised_only`, `query` (name/serial substring).",
+            input: obj_schema(
+                &[
+                    ("compliance", string_prop()),
+                    ("supervised_only", json!({"type": "boolean"})),
+                    ("query", string_prop()),
+                ],
+                &[],
+            ),
+            annotations: read_ann(),
+            kind: Kind::Read,
+        },
+        ToolSpec {
+            name: "bacchetta_intune_device_get",
+            group: "intune",
+            description: "Fetch one Intune managed device by its Graph id, with its declared capability ladder.",
+            input: obj_schema(&[("device_id", string_prop())], &["device_id"]),
+            annotations: read_ann(),
+            kind: Kind::Read,
+        },
+        ToolSpec {
+            name: "bacchetta_intune_policy_list",
+            group: "intune",
+            description: "List iOS device configuration profiles and compliance policies with assignment and device-status summary. `kind`: configuration (default) or compliance.",
+            input: obj_schema(
+                &[(
+                    "kind",
+                    json!({"type": "string", "enum": ["configuration", "compliance"]}),
+                )],
+                &[],
+            ),
+            annotations: read_ann(),
+            kind: Kind::Read,
+        },
+        ToolSpec {
+            name: "bacchetta_intune_policy_get",
+            group: "intune",
+            description: "Fetch one iOS configuration or compliance policy by id (`kind` selects the collection).",
+            input: obj_schema(
+                &[
+                    ("policy_id", string_prop()),
+                    (
+                        "kind",
+                        json!({"type": "string", "enum": ["configuration", "compliance"]}),
+                    ),
+                ],
+                &["policy_id"],
+            ),
+            annotations: read_ann(),
+            kind: Kind::Read,
+        },
+        ToolSpec {
+            name: "bacchetta_intune_app_list",
+            group: "intune",
+            description: "List the iOS mobile-app catalogue with assignment summary (intent + target group).",
+            input: obj_schema(&[], &[]),
+            annotations: read_ann(),
+            kind: Kind::Read,
+        },
+        ToolSpec {
+            name: "bacchetta_intune_sync",
+            group: "intune",
+            description: "Ask an Intune device to check in now (Graph syncDevice). A mutation: requires operator approval. `dry_run` returns the exact Graph request plus the gate verdict without sending it.",
+            input: obj_schema(
+                &[
+                    ("device_id", string_prop()),
+                    ("dry_run", json!({"type": "boolean"})),
+                    (APPROVAL, approval_prop()),
+                ],
+                &["device_id", APPROVAL],
+            ),
+            annotations: write_ann(true, false),
+            kind: Kind::Mutation(Action::IntuneSync),
+        },
+        ToolSpec {
+            name: "bacchetta_intune_lock",
+            group: "intune",
+            description: "Remotely lock an Intune device (Graph remoteLock). A mutation: requires operator approval. Supports `dry_run`.",
+            input: obj_schema(
+                &[
+                    ("device_id", string_prop()),
+                    ("dry_run", json!({"type": "boolean"})),
+                    (APPROVAL, approval_prop()),
+                ],
+                &["device_id", APPROVAL],
+            ),
+            annotations: write_ann(true, false),
+            kind: Kind::Mutation(Action::IntuneLock),
+        },
+        ToolSpec {
+            name: "bacchetta_intune_reboot",
+            group: "intune",
+            description: "Reboot (or `mode`: shutdown) a supervised Intune device (Graph rebootNow / shutDown). A mutation: requires operator approval and the supervised capability. Supports `dry_run`.",
+            input: obj_schema(
+                &[
+                    ("device_id", string_prop()),
+                    (
+                        "mode",
+                        json!({"type": "string", "enum": ["reboot", "shutdown"]}),
+                    ),
+                    ("dry_run", json!({"type": "boolean"})),
+                    (APPROVAL, approval_prop()),
+                ],
+                &["device_id", APPROVAL],
+            ),
+            annotations: write_ann(true, false),
+            kind: Kind::Mutation(Action::IntuneReboot),
+        },
+        ToolSpec {
+            name: "bacchetta_intune_locate",
+            group: "intune",
+            description: "Locate a supervised Intune device (Graph locateDevice). Coordinates are returned in this result only and are never written to the audit trail. A mutation: requires operator approval. Supports `dry_run`.",
+            input: obj_schema(
+                &[
+                    ("device_id", string_prop()),
+                    ("dry_run", json!({"type": "boolean"})),
+                    (APPROVAL, approval_prop()),
+                ],
+                &["device_id", APPROVAL],
+            ),
+            annotations: write_ann(true, false),
+            kind: Kind::Mutation(Action::IntuneLocate),
+        },
+        ToolSpec {
+            name: "bacchetta_intune_lost_mode",
+            group: "intune",
+            description: "Enable (Graph beta — requires BACCHETTA_INTUNE_BETA=1) or disable lost mode on a supervised Intune device. A mutation: requires operator approval. Supports `dry_run`.",
+            input: obj_schema(
+                &[
+                    ("device_id", string_prop()),
+                    (
+                        "mode",
+                        json!({"type": "string", "enum": ["enable", "disable"]}),
+                    ),
+                    ("dry_run", json!({"type": "boolean"})),
+                    (APPROVAL, approval_prop()),
+                ],
+                &["device_id", "mode", APPROVAL],
+            ),
+            annotations: write_ann(true, false),
+            kind: Kind::Mutation(Action::IntuneLostMode),
+        },
+        ToolSpec {
+            name: "bacchetta_intune_policy_save",
+            group: "intune",
+            description: "Create or update an iOS configuration/compliance policy from an opaque JSON document: validated as JSON, size-bounded, and `@odata.type` allow-listed to the iOS types. `kind` selects the collection; `policy_id` present means update. A mutation: requires operator approval. Supports `dry_run`.",
+            input: obj_schema(
+                &[
+                    (
+                        "kind",
+                        json!({"type": "string", "enum": ["configuration", "compliance"]}),
+                    ),
+                    ("policy_id", string_prop()),
+                    ("document", json!({"type": "object"})),
+                    ("dry_run", json!({"type": "boolean"})),
+                    (APPROVAL, approval_prop()),
+                ],
+                &["document", APPROVAL],
+            ),
+            annotations: write_ann(false, false),
+            kind: Kind::Mutation(Action::IntunePolicySave),
+        },
+        ToolSpec {
+            name: "bacchetta_intune_app_assign",
+            group: "intune",
+            description: "Assign an iOS app to a group with an intent (available / required / uninstall), or unassign with intent `none`. A mutation: requires operator approval. Supports `dry_run`.",
+            input: obj_schema(
+                &[
+                    ("app_id", string_prop()),
+                    ("group_id", string_prop()),
+                    (
+                        "intent",
+                        json!({"type": "string", "enum": ["available", "required", "uninstall", "none"]}),
+                    ),
+                    ("dry_run", json!({"type": "boolean"})),
+                    (APPROVAL, approval_prop()),
+                ],
+                &["app_id", "group_id", "intent", APPROVAL],
+            ),
+            annotations: write_ann(true, false),
+            kind: Kind::Mutation(Action::IntuneAppAssign),
+        },
+        ToolSpec {
+            name: "bacchetta_intune_retire",
+            group: "intune",
+            description: "DESTRUCTIVE: retire an Intune device (Graph retire — removes company data and management). Requires operator approval AND `destructive_confirmation` carrying the device's serial re-typed plus action \"intune_retire\". One device per call; no bulk form exists. Supports `dry_run`.",
+            input: obj_schema(
+                &[
+                    ("device_id", string_prop()),
+                    (
+                        "destructive_confirmation",
+                        json!({"type": "object", "properties": {"serial": {"type": "string"}, "action": {"type": "string"}}, "required": ["serial", "action"], "additionalProperties": false}),
+                    ),
+                    ("dry_run", json!({"type": "boolean"})),
+                    (APPROVAL, approval_prop()),
+                ],
+                &["device_id", APPROVAL],
+            ),
+            annotations: write_ann(true, true),
+            kind: Kind::Mutation(Action::IntuneRetire),
+        },
+        ToolSpec {
+            name: "bacchetta_intune_wipe",
+            group: "intune",
+            description: "DESTRUCTIVE: wipe an Intune device (Graph wipe). Withheld by construction on user-enrolled devices. Requires operator approval AND `destructive_confirmation` with the serial re-typed plus action \"intune_wipe\". Supports `dry_run`.",
+            input: obj_schema(
+                &[
+                    ("device_id", string_prop()),
+                    (
+                        "destructive_confirmation",
+                        json!({"type": "object", "properties": {"serial": {"type": "string"}, "action": {"type": "string"}}, "required": ["serial", "action"], "additionalProperties": false}),
+                    ),
+                    ("dry_run", json!({"type": "boolean"})),
+                    (APPROVAL, approval_prop()),
+                ],
+                &["device_id", APPROVAL],
+            ),
+            annotations: write_ann(true, true),
+            kind: Kind::Mutation(Action::IntuneWipe),
+        },
+        ToolSpec {
+            name: "bacchetta_intune_delete",
+            group: "intune",
+            description: "DESTRUCTIVE: delete an Intune device record (Graph DELETE on the managedDevice — removes the Intune record only). Requires operator approval AND `destructive_confirmation` with the serial re-typed plus action \"intune_delete\". Supports `dry_run`.",
+            input: obj_schema(
+                &[
+                    ("device_id", string_prop()),
+                    (
+                        "destructive_confirmation",
+                        json!({"type": "object", "properties": {"serial": {"type": "string"}, "action": {"type": "string"}}, "required": ["serial", "action"], "additionalProperties": false}),
+                    ),
+                    ("dry_run", json!({"type": "boolean"})),
+                    (APPROVAL, approval_prop()),
+                ],
+                &["device_id", APPROVAL],
+            ),
+            annotations: write_ann(true, true),
+            kind: Kind::Mutation(Action::IntuneDelete),
+        },
+        ToolSpec {
+            name: "bacchetta_intune_flow_list",
+            group: "intune",
+            description: "List the Configurator flow definitions (Setup Assistant, direct, ABM-add-via-iPhone, seamless-enrollment) with their destructive flags.",
+            input: obj_schema(&[], &[]),
+            annotations: read_ann(),
+            kind: Kind::Read,
+        },
+        ToolSpec {
+            name: "bacchetta_intune_flow_get",
+            group: "intune",
+            description: "Fetch one flow definition with its ordered steps and step kinds.",
+            input: obj_schema(&[("flow_id", string_prop())], &["flow_id"]),
+            annotations: read_ann(),
+            kind: Kind::Read,
+        },
+        ToolSpec {
+            name: "bacchetta_intune_flow_run",
+            group: "intune",
+            description: "Run a Configurator flow. Mac steps dispatch to the configured Mac endpoint (mock transcripts in this build) and refuse with mac_endpoint_not_configured when none is set; operator steps require confirmation by step name; destructive flows require the serial-retype confirmation. `dry_run` renders the full step plan and exact cfgutil lines without dispatching. A mutation: requires operator approval.",
+            input: obj_schema(
+                &[
+                    ("flow_id", string_prop()),
+                    ("device_id", string_prop()),
+                    ("serial", string_prop()),
+                    ("staged", json!({"type": "object"})),
+                    (
+                        "operator_confirmations",
+                        json!({"type": "array", "items": {"type": "string"}}),
+                    ),
+                    (
+                        "destructive_confirmation",
+                        json!({"type": "object", "properties": {"serial": {"type": "string"}, "action": {"type": "string"}}, "required": ["serial", "action"], "additionalProperties": false}),
+                    ),
+                    ("dry_run", json!({"type": "boolean"})),
+                    (APPROVAL, approval_prop()),
+                ],
+                &["flow_id", APPROVAL],
+            ),
+            annotations: write_ann(false, false),
+            kind: Kind::Mutation(Action::IntuneFlowRun),
+        },
     ]
 }
 
@@ -781,13 +1078,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn surface_is_forty_six_tools_uniquely_named_and_prefixed() {
+    fn surface_is_sixty_five_tools_uniquely_named_and_prefixed() {
         let all = specs();
-        assert_eq!(all.len(), 46);
+        assert_eq!(all.len(), 65);
         let mut names: Vec<&str> = all.iter().map(|s| s.name).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 46);
+        assert_eq!(names.len(), 65);
         assert!(names.iter().all(|n| n.starts_with("bacchetta_")));
     }
 
@@ -832,7 +1129,7 @@ mod tests {
     }
 
     #[test]
-    fn groups_are_the_ten_declared() {
+    fn groups_are_the_eleven_declared() {
         let mut groups: Vec<&str> = specs().iter().map(|s| s.group).collect();
         groups.sort_unstable();
         groups.dedup();
@@ -842,6 +1139,7 @@ mod tests {
                 "curriculum",
                 "diagnostics",
                 "gate",
+                "intune",
                 "inventory",
                 "mdm",
                 "packages",
@@ -875,11 +1173,14 @@ mod tests {
         // own measurement. Amended to 8,500 at Rung 3: the
         // 45-tool payload measures ~8,093 tokens (32,373
         // bytes); one tool remains (Rung 4) inside the bound.
+        // Amended to 12,500 for the intune group (19 tools,
+        // Intune-for-Apple module): the landed 65-tool payload
+        // measures ~11,822 tokens (47,288 bytes).
         let payload = serde_json::to_string(&tool_definitions()).expect("serialize tools");
         let estimated_tokens = payload.len() / 4;
         assert!(
-            estimated_tokens <= 8500,
-            "tools/list payload ~{estimated_tokens} tokens exceeds the 8,500 budget ({} bytes)",
+            estimated_tokens <= 12500,
+            "tools/list payload ~{estimated_tokens} tokens exceeds the 12,500 budget ({} bytes)",
             payload.len()
         );
     }

@@ -29,7 +29,7 @@ pub struct ConfigError {
 }
 
 impl ConfigError {
-    fn new(code: &'static str, message: impl Into<String>) -> ConfigError {
+    pub fn new(code: &'static str, message: impl Into<String>) -> ConfigError {
         ConfigError {
             code,
             message: message.into(),
@@ -99,6 +99,23 @@ pub struct FileConfig {
     /// The `[mdm]` table: the `BACCHETTA_MDM_*` settings.
     #[serde(default)]
     pub mdm: FileMdm,
+    /// The `[intune]` table: the `BACCHETTA_INTUNE_*` settings.
+    #[serde(default)]
+    pub intune: FileIntune,
+}
+
+/// The file's `[intune]` table. Fields mirror the
+/// `BACCHETTA_INTUNE_*` environment contract one for one. The
+/// client secret is named by PATH only, here as everywhere:
+/// secret material never enters the config file.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileIntune {
+    pub transport: Option<String>,
+    pub tenant_id: Option<String>,
+    pub client_id: Option<String>,
+    pub client_secret_file: Option<PathBuf>,
+    pub beta: Option<bool>,
 }
 
 /// The file's `[mdm]` table. Fields mirror the

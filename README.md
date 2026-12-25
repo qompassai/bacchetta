@@ -134,6 +134,25 @@ and are served inside the device record itself:
   JSON file (256 KiB, 256 devices), rewritten atomically. The
   MDM state (`mdm_state.json`), the approval key, the local CA,
   and generated profiles live alongside it.
+- `BACCHETTA_INTUNE_*`: the Intune-for-Apple module's
+  contract — `TRANSPORT` (`mock` default; `live` requires the
+  full credential set or startup refuses, fail closed),
+  `TENANT_ID`, `CLIENT_ID`, `CLIENT_SECRET_FILE` (a path to a
+  0600 file; the secret is never an env value, never logged,
+  never in a tool result), `BETA` (Graph beta surfaces, off by
+  default). The `[intune]` table in `bacchetta.toml` mirrors
+  the family; env wins. `BACCHETTA_MAC_ENDPOINT` names a Mac
+  running Apple Configurator for the flow module's Mac steps.
+  **Tenant act checklist** (the registration is an Owner/tenant
+  act; this build creates nothing): register an app in Entra
+  ID, grant admin consent for the scopes the deployment needs
+  — `DeviceManagementManagedDevices.Read.All` for a read-only
+  posture; add `DeviceManagementManagedDevices.ReadWrite.All`,
+  `DeviceManagementManagedDevices.PrivilegedOperations.All`,
+  `DeviceManagementConfiguration.ReadWrite.All`, and
+  `DeviceManagementApps.ReadWrite.All` only as the deployment
+  rules — create the client secret, and place it in the 0600
+  file the config names.
 - `BACCHETTA_MDM_*`: the MDM server's contract — `SERVER_URL`
   (public https base), `BIND`, `TLS_CERT`/`TLS_KEY`,
   `PUSH_CERT`/`PUSH_KEY`, `TOPIC` (override; otherwise read

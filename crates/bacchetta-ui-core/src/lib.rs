@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod console;
+pub mod intune;
 pub mod model;
 pub mod settings;
 pub mod theme;

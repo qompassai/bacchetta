@@ -131,7 +131,7 @@ async fn console_lists_the_full_catalogue() {
     let tools = client.list_tools().await.expect("tools/list");
     let tools = tools.as_array().expect("tools array");
     assert_eq!(tools.len(), catalog::specs().len());
-    assert_eq!(tools.len(), 46);
+    assert_eq!(tools.len(), 65);
 }
 
 #[tokio::test]

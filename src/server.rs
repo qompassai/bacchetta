@@ -657,6 +657,9 @@ pub struct BacchettaServer {
     workflows: Arc<Mutex<Option<WorkflowStore>>>,
     workflows_error: Option<String>,
     usb: Arc<crate::usb::UsbLockdownBackend>,
+    intune: Option<Arc<crate::intune::IntuneService>>,
+    intune_error: Option<String>,
+    mac_endpoint_configured: bool,
 }
 
 impl BacchettaServer {
@@ -706,6 +709,28 @@ impl BacchettaServer {
                 Ok(store) => (Some(store), None),
                 Err(e) => (None, Some(format!("{}: {}", e.code, e.message))),
             };
+        // The Intune module resolves beside the registry,
+        // under the same discipline: a resolution failure is
+        // recorded and the intune tools refuse in-band; a live
+        // transport without its full credential set fails
+        // closed at this resolution, never at first use.
+        let (intune, intune_error) = match crate::config::file_config() {
+            Ok(file) => match crate::intune::IntuneConfig::resolve(&file.intune) {
+                Ok(cfg) => match crate::intune::IntuneService::from_config(cfg) {
+                    Ok(svc) => (Some(Arc::new(svc)), None),
+                    Err(e) => (None, Some(format!("{}: {}", e.code, e.message))),
+                },
+                Err(e) => (None, Some(format!("{}: {}", e.code, e.message))),
+            },
+            Err(e) => (None, Some(format!("{}: {}", e.code, e.message))),
+        };
+        // A Mac endpoint is "configured" when the operator named
+        // one; in this build its executor replays recorded
+        // cfgutil transcripts (PLAN §9 — no Mac exists in the
+        // estate yet).
+        let mac_endpoint_configured = std::env::var("BACCHETTA_MAC_ENDPOINT")
+            .map(|v| !v.trim().is_empty())
+            .unwrap_or(false);
         BacchettaServer {
             store: Arc::new(Mutex::new(store)),
             backends: Arc::new(Backends::new(home.clone())),
@@ -716,6 +741,9 @@ impl BacchettaServer {
             workflows: Arc::new(Mutex::new(workflows)),
             workflows_error,
             usb,
+            intune,
+            intune_error,
+            mac_endpoint_configured,
         }
     }
 
@@ -730,6 +758,421 @@ impl BacchettaServer {
             Kind::GateCheck => self.gate_check(args).await,
             Kind::Read => self.read_tool(name, args).await,
             Kind::Mutation(action) => self.mutation(action, args).await,
+        }
+    }
+
+    /// The Intune service, or the in-band refusal when its
+    /// configuration failed to resolve (fail closed at assembly,
+    /// named here — the registry pattern).
+    fn intune_service(&self) -> Result<&crate::intune::IntuneService, CallToolResult> {
+        self.intune.as_deref().ok_or_else(|| {
+            typed_error(
+                "intune_unavailable",
+                self.intune_error
+                    .as_deref()
+                    .unwrap_or("intune module failed to resolve its configuration"),
+            )
+        })
+    }
+
+    /// The Intune reads: ungated, over the module's transport
+    /// (mock fixtures in this build; live only with credentials
+    /// an Owner/tenant act supplies).
+    async fn intune_read(&self, name: &str, args: &Value) -> CallToolResult {
+        use crate::intuneflow;
+        match name {
+            "bacchetta_intune_flow_list" => {
+                let flows: Vec<Value> = intuneflow::canonical_flows()
+                    .iter()
+                    .map(|f| {
+                        json!({
+                            "id": f.id,
+                            "version": f.version,
+                            "destructive": f.destructive,
+                            "summary": f.summary,
+                            "steps": f.steps.len(),
+                        })
+                    })
+                    .collect();
+                return text_result(&json!({"flows": flows}), false);
+            }
+            "bacchetta_intune_flow_get" => {
+                let Some(id) = str_arg(args, "flow_id") else {
+                    return typed_error("invalid_argument", "intune_flow_get requires `flow_id`");
+                };
+                return match intuneflow::flow_named(id) {
+                    Some(flow) => text_result(&flow.to_json(), false),
+                    None => typed_error("flow_not_found", &format!("no flow named {id}")),
+                };
+            }
+            _ => {}
+        }
+        let svc = match self.intune_service() {
+            Ok(s) => s,
+            Err(e) => return e,
+        };
+        let result: Result<Value, crate::intune::IntuneError> = (|| match name {
+            "bacchetta_intune_status" => Ok(svc.status()),
+            "bacchetta_intune_device_list" => svc.list_devices(args).map(|devices| {
+                json!({
+                    "total": devices.len(),
+                    "devices": devices.iter().map(|d| d.to_json()).collect::<Vec<_>>(),
+                })
+            }),
+            "bacchetta_intune_device_get" => {
+                let Some(id) = str_arg(args, "device_id") else {
+                    return Ok(
+                        json!({"error": {"code": "invalid_argument", "message": "intune_device_get requires `device_id`"}}),
+                    );
+                };
+                svc.resolve_device(id).map(|d| d.to_json())
+            }
+            "bacchetta_intune_policy_list" => {
+                let kind = str_arg(args, "kind").unwrap_or("configuration");
+                svc.list_policies(kind)
+                    .map(|policies| json!({"kind": kind, "policies": policies}))
+            }
+            "bacchetta_intune_policy_get" => {
+                let kind = str_arg(args, "kind").unwrap_or("configuration");
+                let Some(id) = str_arg(args, "policy_id") else {
+                    return Ok(
+                        json!({"error": {"code": "invalid_argument", "message": "intune_policy_get requires `policy_id`"}}),
+                    );
+                };
+                svc.list_policies(kind).and_then(|policies| {
+                    policies
+                        .iter()
+                        .find(|p| p["id"].as_str() == Some(id))
+                        .cloned()
+                        .ok_or_else(|| crate::intune::IntuneError {
+                            code: "policy_not_found",
+                            message: format!("no {kind} policy with id {id}"),
+                        })
+                })
+            }
+            "bacchetta_intune_app_list" => svc
+                .list_apps()
+                .map(|apps| json!({"total": apps.len(), "apps": apps})),
+            _ => Ok(json!({"error": {"code": "unknown_tool", "message": name}})),
+        })();
+        match result {
+            Ok(v) => {
+                let is_err = v.get("error").is_some();
+                text_result(&v, is_err)
+            }
+            Err(e) => text_result(&e.to_json(), true),
+        }
+    }
+
+    /// The Intune mutations. Order is the house order, extended
+    /// by PLAN §4: capability (the module's ladder) → the gate's
+    /// approval verdict → the destructive-class confirmation →
+    /// transport. A denial at any step means no transport call.
+    async fn intune_mutation(&self, action: Action, args: &Value) -> CallToolResult {
+        use crate::intune::{IntuneAction, check_capability, check_destructive};
+        let svc = match self.intune_service() {
+            Ok(s) => s,
+            Err(e) => return e,
+        };
+        let mut approval = Approval::from_args(args);
+        let dry_run = args
+            .get("dry_run")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+
+        // Document actions: no device target; the guard is the
+        // approval, plus the module's own validation.
+        if matches!(action, Action::IntunePolicySave | Action::IntuneAppAssign) {
+            if let Some(a) = &mut approval {
+                self.mdm.verify(action, None, a);
+            }
+            let verdict =
+                gate::decide_with_policy(action, None, approval.as_ref(), self.mdm.policy());
+            if let Decision::Deny { code, reason } = verdict {
+                return text_result(&json!({"error": {"code": code, "message": reason}}), true);
+            }
+            return self
+                .intune_document_mutation(action, args, svc, dry_run)
+                .await;
+        }
+        if action == Action::IntuneFlowRun {
+            if let Some(a) = &mut approval {
+                self.mdm.verify(action, str_arg(args, "device_id"), a);
+            }
+            let verdict =
+                gate::decide_with_policy(action, None, approval.as_ref(), self.mdm.policy());
+            if let Decision::Deny { code, reason } = verdict {
+                return text_result(&json!({"error": {"code": code, "message": reason}}), true);
+            }
+            return self.intune_flow_run(args, svc, dry_run).await;
+        }
+
+        // Device actions.
+        let iaction = match action {
+            Action::IntuneSync => IntuneAction::Sync,
+            Action::IntuneLock => IntuneAction::Lock,
+            Action::IntuneReboot => match str_arg(args, "mode") {
+                Some("shutdown") => IntuneAction::Shutdown,
+                _ => IntuneAction::Reboot,
+            },
+            Action::IntuneShutdown => IntuneAction::Shutdown,
+            Action::IntuneLocate => IntuneAction::Locate,
+            Action::IntuneLostMode => match str_arg(args, "mode") {
+                Some("enable") => IntuneAction::LostModeEnable,
+                _ => IntuneAction::LostModeDisable,
+            },
+            Action::IntuneRetire => IntuneAction::Retire,
+            Action::IntuneWipe => IntuneAction::Wipe,
+            Action::IntuneDelete => IntuneAction::Delete,
+            _ => unreachable!("intune_mutation routes only intune actions"),
+        };
+        // Reboot/shutdown share one catalog tool; the gate
+        // action for a shutdown call is the shutdown action.
+        let gate_action = match iaction {
+            IntuneAction::Shutdown => Action::IntuneShutdown,
+            IntuneAction::LostModeEnable | IntuneAction::LostModeDisable => Action::IntuneLostMode,
+            _ => action,
+        };
+        let Some(device_id) = str_arg(args, "device_id") else {
+            return typed_error(
+                "invalid_argument",
+                "intune device actions require `device_id`",
+            );
+        };
+        let device = match svc.get_device(device_id) {
+            Ok(d) => d,
+            Err(e) => return text_result(&e.to_json(), true),
+        };
+        if let Err(e) = check_capability(iaction, &device) {
+            return text_result(&e.to_json(), true);
+        }
+        if let Some(a) = &mut approval {
+            self.mdm.verify(gate_action, Some(&device.id), a);
+        }
+        let verdict =
+            gate::decide_with_policy(gate_action, None, approval.as_ref(), self.mdm.policy());
+        if let Decision::Deny { code, reason } = &verdict {
+            svc.audit(json!({
+                "action": iaction.as_str(),
+                "device_id": device.id,
+                "serial": device.serial,
+                "approved_by": approval.as_ref().map(|a| a.approved_by.clone()),
+                "outcome": "denied",
+                "code": code,
+                "at": now_iso(),
+            }));
+            if dry_run {
+                // PLAN §4: a dry-run renders the exact request
+                // plus the gate's verdict — including a deny —
+                // and never touches the transport.
+                let (method, path, body) = iaction.device_request(&device);
+                return text_result(
+                    &json!({
+                        "dry_run": true,
+                        "action": iaction.as_str(),
+                        "device_id": device.id,
+                        "request": {"method": method, "path": path, "body": body},
+                        "verdict": {"decision": "deny", "code": code, "reason": reason},
+                    }),
+                    false,
+                );
+            }
+            return text_result(&json!({"error": {"code": code, "message": reason}}), true);
+        }
+        if let Err(e) = check_destructive(iaction, &device, args) {
+            svc.audit(json!({
+                "action": iaction.as_str(),
+                "device_id": device.id,
+                "serial": device.serial,
+                "approved_by": approval.as_ref().map(|a| a.approved_by.clone()),
+                "outcome": "denied",
+                "code": e.code,
+                "at": now_iso(),
+            }));
+            return text_result(&e.to_json(), true);
+        }
+        match svc.perform_device_action(iaction, &device, dry_run) {
+            Ok(mut out) => {
+                out["gate"] = verdict.to_json(gate_action, approval.as_ref());
+                svc.audit(json!({
+                    "action": iaction.as_str(),
+                    "device_id": device.id,
+                    "serial": device.serial,
+                    "approved_by": approval.as_ref().map(|a| a.approved_by.clone()),
+                    "outcome": if dry_run { "dry_run" } else { "sent" },
+                    "graph_status": out["graph_status"],
+                    "result": out["result"],
+                    "at": now_iso(),
+                }));
+                text_result(&out, false)
+            }
+            Err(e) => text_result(&e.to_json(), true),
+        }
+    }
+
+    /// Policy save + app assign: validated document actions over
+    /// the transport.
+    async fn intune_document_mutation(
+        &self,
+        action: Action,
+        args: &Value,
+        svc: &crate::intune::IntuneService,
+        dry_run: bool,
+    ) -> CallToolResult {
+        use crate::intune::validate_policy_document;
+        if action == Action::IntunePolicySave {
+            let kind = str_arg(args, "kind").unwrap_or("configuration");
+            let collection = if kind == "compliance" {
+                "/v1.0/deviceManagement/deviceCompliancePolicies"
+            } else {
+                "/v1.0/deviceManagement/deviceConfigurations"
+            };
+            let Some(doc) = args.get("document") else {
+                return typed_error(
+                    "invalid_argument",
+                    "intune_policy_save requires a `document` object",
+                );
+            };
+            if let Err(e) = validate_policy_document(doc) {
+                return text_result(&e.to_json(), true);
+            }
+            let (method, path) = match str_arg(args, "policy_id") {
+                Some(id) => ("PATCH", format!("{collection}/{id}")),
+                None => ("POST", collection.to_string()),
+            };
+            if dry_run {
+                return text_result(
+                    &json!({
+                        "dry_run": true,
+                        "action": "intune_policy_save",
+                        "request": {"method": method, "path": path, "body": doc},
+                    }),
+                    false,
+                );
+            }
+            return match svc.request(method, &path, doc) {
+                Ok(resp) => text_result(
+                    &json!({"action": "intune_policy_save", "graph_status": resp.status, "result": resp.body}),
+                    false,
+                ),
+                Err(e) => text_result(&e.to_json(), true),
+            };
+        }
+        // App assign.
+        let (Some(app_id), Some(group_id), Some(intent)) = (
+            str_arg(args, "app_id"),
+            str_arg(args, "group_id"),
+            str_arg(args, "intent"),
+        ) else {
+            return typed_error(
+                "invalid_argument",
+                "intune_app_assign requires `app_id`, `group_id`, and `intent`",
+            );
+        };
+        let assignments = if intent == "none" {
+            json!([])
+        } else {
+            json!([{
+                "@odata.type": "#microsoft.graph.mobileAppAssignment",
+                "intent": intent,
+                "target": {"@odata.type": "#microsoft.graph.groupAssignmentTarget", "groupId": group_id},
+            }])
+        };
+        let body = json!({"mobileAppAssignments": assignments});
+        let path = format!("/v1.0/deviceAppManagement/mobileApps/{app_id}/assign");
+        if dry_run {
+            return text_result(
+                &json!({
+                    "dry_run": true,
+                    "action": "intune_app_assign",
+                    "request": {"method": "POST", "path": path, "body": body},
+                }),
+                false,
+            );
+        }
+        match svc.request("POST", &path, &body) {
+            Ok(resp) => text_result(
+                &json!({"action": "intune_app_assign", "graph_status": resp.status, "result": resp.body}),
+                false,
+            ),
+            Err(e) => text_result(&e.to_json(), true),
+        }
+    }
+
+    /// Flow runs (PLAN §9 + the seamless-enrollment amendment).
+    /// Destructive flows carry PLAN §4 per device: the serial
+    /// re-type, with the flow id as the confirmed action.
+    async fn intune_flow_run(
+        &self,
+        args: &Value,
+        svc: &crate::intune::IntuneService,
+        dry_run: bool,
+    ) -> CallToolResult {
+        use crate::intuneflow::{FlowContext, MockMacTransport, flow_named, run_flow};
+        let Some(flow_id) = str_arg(args, "flow_id") else {
+            return typed_error("invalid_argument", "intune_flow_run requires `flow_id`");
+        };
+        let Some(flow) = flow_named(flow_id) else {
+            return typed_error("flow_not_found", &format!("no flow named {flow_id}"));
+        };
+        let ctx = FlowContext {
+            device_id: str_arg(args, "device_id").map(str::to_string),
+            serial: str_arg(args, "serial").map(str::to_string),
+            staged: args.get("staged").cloned().unwrap_or(json!({})),
+            operator_confirmations: args
+                .get("operator_confirmations")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            fail_mac_steps: false,
+        };
+        if flow.destructive && !dry_run {
+            let conf = args.get("destructive_confirmation");
+            let ok = conf
+                .and_then(|c| c.get("serial"))
+                .and_then(Value::as_str)
+                .map(|s| Some(s) == ctx.serial.as_deref())
+                .unwrap_or(false)
+                && conf
+                    .and_then(|c| c.get("action"))
+                    .and_then(Value::as_str)
+                    .map(|s| s == flow.id)
+                    .unwrap_or(false);
+            if !ok {
+                return typed_error(
+                    "destructive_confirmation_mismatch",
+                    "this flow is destructive (Prepare wipes): the call must carry destructive_confirmation with the target serial re-typed and action set to the flow id",
+                );
+            }
+        }
+        let mac = MockMacTransport;
+        let mac_ref: Option<&dyn crate::intuneflow::MacTransport> = if self.mac_endpoint_configured
+        {
+            Some(&mac)
+        } else {
+            None
+        };
+        match run_flow(&flow, &ctx, svc, mac_ref, dry_run) {
+            Ok(mut out) => {
+                out["mac_transport"] = json!(if self.mac_endpoint_configured {
+                    "mock (recorded cfgutil transcripts)"
+                } else {
+                    "none configured"
+                });
+                svc.audit(json!({
+                    "action": "intune_flow_run",
+                    "device_id": ctx.device_id,
+                    "serial": ctx.serial,
+                    "outcome": out["status"],
+                    "at": now_iso(),
+                }));
+                text_result(&out, false)
+            }
+            Err(e) => text_result(&e.to_json(), true),
         }
     }
 
@@ -1299,6 +1742,9 @@ impl BacchettaServer {
     }
 
     async fn read_tool(&self, name: &str, args: &Value) -> CallToolResult {
+        if name.starts_with("bacchetta_intune_") {
+            return self.intune_read(name, args).await;
+        }
         match name {
             "bacchetta_workflow_templates"
             | "bacchetta_workflow_template"
@@ -1528,6 +1974,23 @@ impl BacchettaServer {
         ) {
             return self.workflow_mutation(action, args).await;
         }
+        if matches!(
+            action,
+            Action::IntuneSync
+                | Action::IntuneLock
+                | Action::IntuneReboot
+                | Action::IntuneShutdown
+                | Action::IntuneLocate
+                | Action::IntuneLostMode
+                | Action::IntuneRetire
+                | Action::IntuneWipe
+                | Action::IntuneDelete
+                | Action::IntunePolicySave
+                | Action::IntuneAppAssign
+                | Action::IntuneFlowRun
+        ) {
+            return self.intune_mutation(action, args).await;
+        }
         let mut approval = Approval::from_args(args);
         if action == Action::RegisterDevice {
             if let Some(a) = &mut approval {
@@ -1589,6 +2052,20 @@ impl BacchettaServer {
             }
             Action::WorkflowStart | Action::WorkflowStep | Action::WorkflowAbandon => {
                 unreachable!("workflow actions branch at the top of mutation()")
+            }
+            Action::IntuneSync
+            | Action::IntuneLock
+            | Action::IntuneReboot
+            | Action::IntuneShutdown
+            | Action::IntuneLocate
+            | Action::IntuneLostMode
+            | Action::IntuneRetire
+            | Action::IntuneWipe
+            | Action::IntuneDelete
+            | Action::IntunePolicySave
+            | Action::IntuneAppAssign
+            | Action::IntuneFlowRun => {
+                unreachable!("intune actions branch at the top of mutation()")
             }
             Action::UsbPair
             | Action::SupervisionIdentityCreate

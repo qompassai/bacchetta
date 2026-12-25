@@ -37,6 +37,26 @@ pub enum Action {
     WorkflowStart,
     WorkflowStep,
     WorkflowAbandon,
+    // The Intune family (PLAN §3 of the Intune module): the
+    // target is an Intune managed device, whose capability
+    // ladder lives in `intune::capabilities_for` and is checked
+    // by the module before the gate runs — the same split as
+    // the workflow actions, whose guard is the approval plus
+    // their own core's state machine. The gate's contribution
+    // here is the approval verdict, uniformly with every other
+    // mutation.
+    IntuneSync,
+    IntuneLock,
+    IntuneReboot,
+    IntuneShutdown,
+    IntuneLocate,
+    IntuneLostMode,
+    IntuneRetire,
+    IntuneWipe,
+    IntuneDelete,
+    IntunePolicySave,
+    IntuneAppAssign,
+    IntuneFlowRun,
     // The USB provisioning family (Phase 2). Each verb maps to
     // the capability the device's attachment state declares.
     UsbPair,
@@ -70,6 +90,18 @@ impl Action {
             "workflow_start" => Some(Action::WorkflowStart),
             "workflow_step" => Some(Action::WorkflowStep),
             "workflow_abandon" => Some(Action::WorkflowAbandon),
+            "intune_sync" => Some(Action::IntuneSync),
+            "intune_lock" => Some(Action::IntuneLock),
+            "intune_reboot" => Some(Action::IntuneReboot),
+            "intune_shutdown" => Some(Action::IntuneShutdown),
+            "intune_locate" => Some(Action::IntuneLocate),
+            "intune_lost_mode" => Some(Action::IntuneLostMode),
+            "intune_retire" => Some(Action::IntuneRetire),
+            "intune_wipe" => Some(Action::IntuneWipe),
+            "intune_delete" => Some(Action::IntuneDelete),
+            "intune_policy_save" => Some(Action::IntunePolicySave),
+            "intune_app_assign" => Some(Action::IntuneAppAssign),
+            "intune_flow_run" => Some(Action::IntuneFlowRun),
             "usb_pair" => Some(Action::UsbPair),
             "supervision_identity_create" => Some(Action::SupervisionIdentityCreate),
             "usb_prepare" => Some(Action::UsbPrepare),
@@ -102,6 +134,18 @@ impl Action {
             Action::WorkflowStart => "workflow_start",
             Action::WorkflowStep => "workflow_step",
             Action::WorkflowAbandon => "workflow_abandon",
+            Action::IntuneSync => "intune_sync",
+            Action::IntuneLock => "intune_lock",
+            Action::IntuneReboot => "intune_reboot",
+            Action::IntuneShutdown => "intune_shutdown",
+            Action::IntuneLocate => "intune_locate",
+            Action::IntuneLostMode => "intune_lost_mode",
+            Action::IntuneRetire => "intune_retire",
+            Action::IntuneWipe => "intune_wipe",
+            Action::IntuneDelete => "intune_delete",
+            Action::IntunePolicySave => "intune_policy_save",
+            Action::IntuneAppAssign => "intune_app_assign",
+            Action::IntuneFlowRun => "intune_flow_run",
             Action::UsbPair => "usb_pair",
             Action::SupervisionIdentityCreate => "supervision_identity_create",
             Action::UsbPrepare => "usb_prepare",
@@ -151,7 +195,19 @@ impl Action {
             | Action::WorkflowStart
             | Action::WorkflowStep
             | Action::WorkflowAbandon
-            | Action::SupervisionIdentityCreate => None,
+            | Action::SupervisionIdentityCreate
+            | Action::IntuneSync
+            | Action::IntuneLock
+            | Action::IntuneReboot
+            | Action::IntuneShutdown
+            | Action::IntuneLocate
+            | Action::IntuneLostMode
+            | Action::IntuneRetire
+            | Action::IntuneWipe
+            | Action::IntuneDelete
+            | Action::IntunePolicySave
+            | Action::IntuneAppAssign
+            | Action::IntuneFlowRun => None,
             Action::PackageInstall => Some(Capability::PackageInstall),
             Action::PackageUpdate => Some(Capability::PackageUpdate),
             Action::Reboot => Some(Capability::Reboot),

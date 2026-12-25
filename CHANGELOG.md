@@ -1,4 +1,43 @@
 # Changelog
+## Unreleased
+
+The Intune-for-Apple module (Owner commission 2026-12-25;
+intake record `intune-bacchetta-intake-20261225`): a new
+`intune` tool group (19 tools, 65 total, eleven groups) that
+operates Microsoft Intune's iOS/iPadOS estate over the Graph
+API — managed-device inventory, configuration/compliance
+policy read + gated authoring (raw document, `@odata.type`
+allow-listed to the iOS types), app catalogue + assignment,
+and the remote actions (sync, lock, reboot/shutdown, locate,
+lost mode, retire, wipe, delete). Every mutation passes the
+pure `decide()` gate; the module's own capability ladder
+derives from the Intune device record (supervision +
+enrollment type), with wipe withheld on user-enrolled devices
+by construction and iOS passcode actions never declared.
+Retire/wipe/delete form a destructive class: gate approval
+plus the operator re-typing the target device's serial, one
+device per call, dry-run rendering the exact Graph request.
+Locate coordinates are returned in the tool result only and
+never enter the audit trail. Transport is behind a trait: the
+recorded-fixture mock is the default and the only transport
+exercised; the live transport activates only when the full
+`BACCHETTA_INTUNE_*` credential set is present in the config
+slot (fail closed otherwise) — the Entra registration itself
+is an Owner/tenant act, not this build's.
+
+The Configurator flows module rides the same group: flow
+definitions as data (Setup Assistant, direct, ABM-add-via-
+iPhone, and the guided seamless-enrollment flow that stages
+the device record and assignment rules, walks the operator
+through the single Configurator-for-iPhone pairing, then
+detects arrival, assigns, applies, and verifies — with
+ABM-linked reseller/carrier devices skipping Configurator
+entirely as zero-touch). Mac steps dispatch to a configured
+Mac endpoint (recorded cfgutil transcripts in this build)
+and refuse with `mac_endpoint_not_configured` when none is
+set. The tools/list token budget is amended to 12,500 for
+the intune group (landed 65-tool payload ~11,822 tokens).
+
 ## 0.5.0 — 2026-12-23
 
 The USB provisioning backend (Phase 2, rungs 1–5 of the

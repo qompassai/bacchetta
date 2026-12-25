@@ -17,6 +17,8 @@ pub mod console;
 pub mod curriculum;
 pub mod gate;
 pub mod guard;
+pub mod intune;
+pub mod intuneflow;
 pub mod mdm;
 pub mod mdmhttp;
 pub mod mdmstate;
