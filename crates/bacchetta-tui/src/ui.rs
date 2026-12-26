@@ -68,6 +68,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         View::Inventory => draw_inventory(frame, app, rows[1]),
         View::Diagnostics => draw_diagnostics(frame, app, rows[1]),
         View::Approvals => draw_approvals(frame, app, rows[1]),
+        View::Intune => draw_intune(frame, app, rows[1]),
     }
     draw_footer(frame, app, rows[2]);
 }
@@ -291,6 +292,58 @@ fn draw_approvals(frame: &mut Frame, app: &App, area: Rect) {
     );
 }
 
+fn draw_intune(frame: &mut Frame, app: &App, area: Rect) {
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(46), Constraint::Percentage(54)])
+        .split(area);
+    let items: Vec<ListItem> = app
+        .intune_rows
+        .iter()
+        .map(|r| ListItem::new(Line::from(r.table_line())))
+        .collect();
+    let mut state = ListState::default();
+    if !app.intune_rows.is_empty() {
+        state.select(Some(app.intune_selected.min(app.intune_rows.len() - 1)));
+    }
+    let list = List::new(items)
+        .block(bordered("intune devices"))
+        .highlight_style(panel_style().add_modifier(Modifier::BOLD))
+        .highlight_symbol("▸ ");
+    frame.render_stateful_widget(list, cols[0], &mut state);
+
+    let mut lines: Vec<Line> = vec![
+        Line::from(Span::styled(
+            "action palette — presentation only; execution is the server's, through the gate",
+            secondary(),
+        )),
+        Line::from(Span::styled(app.intune_status.clone(), secondary())),
+        Line::from(""),
+    ];
+    match app.selected_intune_row() {
+        Some(row) => {
+            lines.push(Line::from(Span::styled(
+                format!("{} · {}", row.name, row.serial),
+                base().add_modifier(Modifier::BOLD),
+            )));
+            lines.push(Line::from(""));
+            for entry in bacchetta_ui_core::intune::action_palette() {
+                lines.push(Line::from(bacchetta_ui_core::intune::palette_line(
+                    &entry, row,
+                )));
+            }
+        }
+        None => lines.push(Line::from("no intune devices")),
+    }
+    frame.render_widget(
+        Paragraph::new(lines)
+            .block(bordered("palette"))
+            .style(base())
+            .wrap(Wrap { trim: false }),
+        cols[1],
+    );
+}
+
 fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
     let rows = Layout::default()
         .direction(Direction::Vertical)
@@ -321,6 +374,7 @@ fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
                 "Tab views · ↑/↓ queue · [ ] action · n queue action · p package · A approver · x remove · q quit"
                     .to_string()
             }
+            View::Intune => "Tab views · ↑/↓ select · q quit".to_string(),
         }
     };
     frame.render_widget(

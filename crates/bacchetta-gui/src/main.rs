@@ -9,7 +9,7 @@
 //! Usage:
 //! - `bacchetta-gui` — the window.
 //! - `bacchetta-gui --font <family>` — persist a font choice, then run.
-//! - `bacchetta-gui --screenshot <path.ppm> [--view <0-3>] [--font <family>]`
+//! - `bacchetta-gui --screenshot <path.ppm> [--view <0-4>] [--font <family>]`
 //!   — headless software-renderer capture (build gates), then exit.
 //!
 //! (No forbid(unsafe_code): see the library root for why Slint
@@ -22,7 +22,8 @@ use std::rc::Rc;
 
 use bacchetta::capability::DeviceRecord;
 use bacchetta::gate::{Action, Approval};
-use bacchetta_gui::{AppWindow, DeviceItem, PendingItem};
+use bacchetta_gui::{AppWindow, DeviceItem, IntuneDeviceItem, IntunePaletteItem, PendingItem};
+use bacchetta_ui_core::intune::{self, IntuneDeviceRow};
 use bacchetta_ui_core::model::{self, PendingAction};
 use bacchetta_ui_core::settings::{self, UiSettings};
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -33,6 +34,12 @@ type BuiltUi = (AppWindow, Rc<RefCell<Shared>>);
 struct Shared {
     home: PathBuf,
     devices: Vec<DeviceRecord>,
+    /// The Intune page's rows and what serves them, loaded
+    /// through ui-core's loader (the server's own config
+    /// resolution; mock transport unless a live slot is
+    /// configured). Presentation only, like every surface here.
+    intune_rows: Vec<IntuneDeviceRow>,
+    intune_status: String,
     pending: Vec<PendingAction>,
     next_seq: u64,
     approver: String,
@@ -89,9 +96,18 @@ fn build(font_override: Option<&str>) -> Result<BuiltUi, Box<dyn Error>> {
         settings::save(&home, &ui_settings)?;
     }
     let devices = model::load_devices(&home).unwrap_or_default();
+    let (intune_rows, intune_status) = match intune::load_rows() {
+        Ok((rows, kind)) => {
+            let status = format!("{kind} transport · {} device(s)", rows.len());
+            (rows, status)
+        }
+        Err(e) => (Vec::new(), format!("intune unavailable: {e}")),
+    };
     let shared = Rc::new(RefCell::new(Shared {
         home,
         devices,
+        intune_rows,
+        intune_status,
         pending: Vec::new(),
         next_seq: 1,
         approver: String::new(),
@@ -108,6 +124,7 @@ fn build(font_override: Option<&str>) -> Result<BuiltUi, Box<dyn Error>> {
     wire(&ui, Rc::clone(&shared));
     refresh_devices(&ui, &shared.borrow());
     refresh_pending(&ui, &shared.borrow());
+    refresh_intune(&ui, &shared.borrow());
     {
         let s = shared.borrow();
         ui.set_status(format!("{} device(s) in inventory", s.devices.len()).into());
@@ -156,6 +173,33 @@ fn refresh_pending(ui: &AppWindow, shared: &Shared) {
         })
         .collect();
     ui.set_pending(ModelRc::new(VecModel::from(items)));
+}
+
+fn refresh_intune(ui: &AppWindow, shared: &Shared) {
+    let items: Vec<IntuneDeviceItem> = shared
+        .intune_rows
+        .iter()
+        .map(|r| IntuneDeviceItem {
+            text: r.table_line().into(),
+        })
+        .collect();
+    ui.set_intune_devices(ModelRc::new(VecModel::from(items)));
+    ui.set_intune_status(shared.intune_status.clone().into());
+    refresh_intune_palette(ui, shared);
+}
+
+fn refresh_intune_palette(ui: &AppWindow, shared: &Shared) {
+    let idx = ui.get_selected_intune_device().max(0) as usize;
+    let items: Vec<IntunePaletteItem> = match shared.intune_rows.get(idx) {
+        Some(row) => intune::action_palette()
+            .iter()
+            .map(|entry| IntunePaletteItem {
+                text: intune::palette_line(entry, row).into(),
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    ui.set_intune_palette(ModelRc::new(VecModel::from(items)));
 }
 
 fn wire(ui: &AppWindow, shared: Rc<RefCell<Shared>>) {
@@ -235,6 +279,14 @@ fn wire(ui: &AppWindow, shared: Rc<RefCell<Shared>>) {
     let s = Rc::clone(&shared);
     ui.on_package_changed(move |text| {
         s.borrow_mut().package = text.to_string();
+    });
+    let weak = ui.as_weak();
+    let s = Rc::clone(&shared);
+    ui.on_intune_device_selected(move |_index| {
+        let shared = s.borrow();
+        if let Some(ui) = weak.upgrade() {
+            refresh_intune_palette(&ui, &shared);
+        }
     });
     let weak = ui.as_weak();
     let s = Rc::clone(&shared);

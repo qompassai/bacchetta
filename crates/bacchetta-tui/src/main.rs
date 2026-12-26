@@ -1,7 +1,9 @@
 //! bacchetta-tui — terminal front end for the bacchetta provisioning
-//! server. Three surfaces over the server's own state: device
-//! inventory, read-only diagnostics, and the pending-approvals
-//! queue whose verdicts come from the server's gate. The TUI
+//! server. Four surfaces over the server's own state: device
+//! inventory, read-only diagnostics, the pending-approvals
+//! queue whose verdicts come from the server's gate, and the
+//! Intune page (device rows + action palette, presentation
+//! only). The TUI
 //! holds no execution path: mutations are composed and judged
 //! here, never run from here.
 //!
@@ -61,6 +63,7 @@ fn capture_text(path: &str) -> Result<(), Box<dyn std::error::Error>> {
         (View::Inventory, "INVENTORY"),
         (View::Diagnostics, "DIAGNOSTICS"),
         (View::Approvals, "APPROVALS (no approver presented)"),
+        (View::Intune, "INTUNE"),
     ] {
         app.view = view;
         if view == View::Approvals {
@@ -149,12 +152,14 @@ fn handle_key(app: &mut App, key: KeyEvent) -> std::io::Result<bool> {
         KeyCode::Char('1') => app.view = View::Inventory,
         KeyCode::Char('2') => app.view = View::Diagnostics,
         KeyCode::Char('3') => app.view = View::Approvals,
+        KeyCode::Char('4') => app.view = View::Intune,
         KeyCode::Up | KeyCode::Char('k') => match app.view {
             View::Approvals => {
                 if app.compose_selected > 0 {
                     app.compose_selected -= 1;
                 }
             }
+            View::Intune => app.move_intune_selection(-1),
             _ => app.move_selection(-1),
         },
         KeyCode::Down | KeyCode::Char('j') => match app.view {
@@ -163,6 +168,7 @@ fn handle_key(app: &mut App, key: KeyEvent) -> std::io::Result<bool> {
                     app.compose_selected += 1;
                 }
             }
+            View::Intune => app.move_intune_selection(1),
             _ => app.move_selection(1),
         },
         KeyCode::Enter if app.view == View::Inventory => {

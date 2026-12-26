@@ -25,6 +25,14 @@ export struct PendingItem {
     verdict: string,
 }
 
+export struct IntuneDeviceItem {
+    text: string,
+}
+
+export struct IntunePaletteItem {
+    text: string,
+}
+
 export global Theme {
     in property <color> fg: #6EE7FF;
     in property <color> bg: #0A0E14;
@@ -68,12 +76,16 @@ export component AppWindow inherits Window {
 
     in property <[DeviceItem]> devices;
     in property <[PendingItem]> pending;
+    in property <[IntuneDeviceItem]> intune-devices;
+    in property <[IntunePaletteItem]> intune-palette;
+    in property <string> intune-status: "";
     in property <[string]> font-candidates;
     in property <string> current-font: "";
     in property <string> diag-output: "";
     in property <string> status: "";
-    in-out property <int> view: 0; // 0 inventory · 1 diagnostics · 2 approvals · 3 settings
+    in-out property <int> view: 0; // 0 inventory · 1 diagnostics · 2 approvals · 3 settings · 4 intune
     in-out property <int> selected-device: 0;
+    in-out property <int> selected-intune-device: 0;
 
     callback run-diagnostics();
     callback run-package-list();
@@ -82,6 +94,7 @@ export component AppWindow inherits Window {
     callback approver-changed(string);
     callback package-changed(string);
     callback choose-font(string);
+    callback intune-device-selected(int);
 
     HorizontalLayout {
         // ── navigation ────────────────────────────────────────
@@ -124,6 +137,11 @@ export component AppWindow inherits Window {
                     text: "Settings";
                     active: root.view == 3;
                     clicked => { root.view = 3; }
+                }
+                ThemedButton {
+                    text: "Intune";
+                    active: root.view == 4;
+                    clicked => { root.view = 4; }
                 }
                 Rectangle { vertical-stretch: 1; }
                 Text {
@@ -423,6 +441,73 @@ export component AppWindow inherits Window {
                 font-family: Theme.font-family;
                 font-size: 12px;
                 wrap: word-wrap;
+            }
+        }
+
+        // ── intune ────────────────────────────────────────────
+        if root.view == 4: HorizontalLayout {
+            padding: 12px;
+            spacing: 12px;
+            ListView {
+                width: 46%;
+                for row[idx] in root.intune-devices: Rectangle {
+                    height: 30px;
+                    background: idx == root.selected-intune-device ? Theme.panel : Theme.bg;
+                    border-color: Theme.border;
+                    border-width: 1px;
+                    Text {
+                        text: row.text;
+                        color: Theme.fg;
+                        font-family: Theme.font-family;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        x: 8px;
+                    }
+                    TouchArea {
+                        clicked => {
+                            root.selected-intune-device = idx;
+                            root.intune-device-selected(idx);
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Text {
+                    text: "action palette — presentation only; execution is the server's, through the gate";
+                    color: Theme.secondary;
+                    font-family: Theme.font-family;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.intune-status;
+                    color: Theme.secondary;
+                    font-family: Theme.font-family;
+                    font-size: 12px;
+                }
+                ListView {
+                    vertical-stretch: 1;
+                    for entry in root.intune-palette: Rectangle {
+                        height: 30px;
+                        background: Theme.panel;
+                        border-color: Theme.border;
+                        border-width: 1px;
+                        Text {
+                            text: entry.text;
+                            color: Theme.fg;
+                            font-family: Theme.font-family;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                            x: 8px;
+                        }
+                    }
+                }
+                if root.intune-devices.length == 0: Text {
+                    text: "no intune devices";
+                    color: Theme.secondary;
+                    font-family: Theme.font-family;
+                }
             }
         }
     }

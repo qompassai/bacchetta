@@ -10,24 +10,32 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use bacchetta::capability::{DeviceRecord, Enrollment, Platform};
 use bacchetta::gate::{Action, Approval};
+use bacchetta_ui_core::intune::{self, IntuneDeviceRow};
 use bacchetta_ui_core::model::{self, PendingAction};
 
-/// The three surfaces, mirroring the GUI's.
+/// The four surfaces, mirroring the GUI's.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum View {
     Inventory,
     Diagnostics,
     Approvals,
+    Intune,
 }
 
 impl View {
-    pub const ALL: [View; 3] = [View::Inventory, View::Diagnostics, View::Approvals];
+    pub const ALL: [View; 4] = [
+        View::Inventory,
+        View::Diagnostics,
+        View::Approvals,
+        View::Intune,
+    ];
 
     pub fn title(&self) -> &'static str {
         match self {
             View::Inventory => "Inventory",
             View::Diagnostics => "Diagnostics",
             View::Approvals => "Approvals",
+            View::Intune => "Intune",
         }
     }
 
@@ -35,7 +43,8 @@ impl View {
         match self {
             View::Inventory => View::Diagnostics,
             View::Diagnostics => View::Approvals,
-            View::Approvals => View::Inventory,
+            View::Approvals => View::Intune,
+            View::Intune => View::Inventory,
         }
     }
 }
@@ -87,6 +96,14 @@ pub struct App {
     next_seq: u64,
     pub compose_action: usize,
     pub compose_selected: usize,
+    /// The Intune page's rows, loaded through ui-core's loader
+    /// (the server's own config resolution; the mock transport
+    /// unless a live slot is configured). Presentation only —
+    /// this app holds no Intune execution path either.
+    pub intune_rows: Vec<IntuneDeviceRow>,
+    pub intune_selected: usize,
+    /// What serves the Intune page, or why nothing does.
+    pub intune_status: String,
     /// The presented approver name for verdict display. Setting a
     /// name shows what the gate would decide on a presented
     /// approval; the server still verifies the approval token
@@ -110,6 +127,13 @@ impl App {
             }
             Err(e) => (Vec::new(), format!("inventory load failed: {e}")),
         };
+        let (intune_rows, intune_status) = match intune::load_rows() {
+            Ok((rows, kind)) => {
+                let status = format!("{kind} transport · {} device(s)", rows.len());
+                (rows, status)
+            }
+            Err(e) => (Vec::new(), format!("intune unavailable: {e}")),
+        };
         let (query_tx, query_rx) = channel();
         App {
             home,
@@ -123,6 +147,9 @@ impl App {
             next_seq: 1,
             compose_action: 0,
             compose_selected: 0,
+            intune_rows,
+            intune_selected: 0,
+            intune_status,
             approver: String::new(),
             package_text: String::new(),
             editing: None,
@@ -181,6 +208,35 @@ impl App {
             next_seq: 1,
             compose_action: 0,
             compose_selected: 0,
+            intune_rows: vec![
+                IntuneDeviceRow::from_json(&serde_json::json!({
+                    "id": "md-supervised-001",
+                    "name": "iPhone 15 — Field",
+                    "serial": "F2LX0001K4T0",
+                    "model": "iPhone16,2",
+                    "os_version": "26.0",
+                    "compliance": "compliant",
+                    "is_supervised": true,
+                    "capabilities": ["intune_read", "intune_sync", "intune_lock", "intune_wipe",
+                        "intune_retire", "intune_delete", "intune_reboot", "intune_locate",
+                        "intune_lost_mode"],
+                }))
+                .expect("fixture row parses"),
+                IntuneDeviceRow::from_json(&serde_json::json!({
+                    "id": "md-unsupervised-002",
+                    "name": "iPad — Reception",
+                    "serial": "DMPR0002K4T1",
+                    "model": "iPad14,5",
+                    "os_version": "26.0",
+                    "compliance": "noncompliant",
+                    "is_supervised": false,
+                    "capabilities": ["intune_read", "intune_sync", "intune_lock", "intune_wipe",
+                        "intune_retire", "intune_delete"],
+                }))
+                .expect("fixture row parses"),
+            ],
+            intune_selected: 0,
+            intune_status: "fixture transport · 2 device(s)".to_string(),
             approver: String::new(),
             package_text: String::new(),
             editing: None,
@@ -191,6 +247,19 @@ impl App {
 
     pub fn selected_device(&self) -> Option<&DeviceRecord> {
         self.devices.get(self.selected)
+    }
+
+    pub fn selected_intune_row(&self) -> Option<&IntuneDeviceRow> {
+        self.intune_rows.get(self.intune_selected)
+    }
+
+    pub fn move_intune_selection(&mut self, delta: i32) {
+        if self.intune_rows.is_empty() {
+            return;
+        }
+        let len = self.intune_rows.len() as i32;
+        let next = (self.intune_selected as i32 + delta).rem_euclid(len);
+        self.intune_selected = next as usize;
     }
 
     pub fn move_selection(&mut self, delta: i32) {
@@ -385,6 +454,31 @@ mod tests {
             app.selected_device().map(|d| d.id.as_str()),
             Some("pixel-8")
         );
+    }
+
+    #[test]
+    fn fixture_carries_the_intune_page() {
+        let mut app = App::fixture();
+        assert_eq!(app.intune_rows.len(), 2);
+        assert_eq!(
+            app.selected_intune_row().map(|r| r.serial.as_str()),
+            Some("F2LX0001K4T0")
+        );
+        app.move_intune_selection(1);
+        assert_eq!(
+            app.selected_intune_row().map(|r| r.serial.as_str()),
+            Some("DMPR0002K4T1")
+        );
+        app.move_intune_selection(1);
+        assert_eq!(app.intune_selected, 0);
+        // The palette's honesty survives the trip through the app:
+        // locate is refused on the unsupervised row.
+        let palette = intune::action_palette();
+        let locate = palette
+            .iter()
+            .find(|e| e.gate_action == "intune_locate")
+            .expect("locate entry");
+        assert!(!intune::entry_allowed(locate, &app.intune_rows[1]));
     }
 
     #[test]

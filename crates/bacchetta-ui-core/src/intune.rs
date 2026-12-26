@@ -171,6 +171,49 @@ pub fn entry_allowed(entry: &IntuneActionEntry, row: &IntuneDeviceRow) -> bool {
     }
 }
 
+/// One palette line for the list surfaces: the entry's label,
+/// the dry-run state it is born with, and whether the selected
+/// row's capabilities allow it. Presentation only — the server
+/// re-checks capability and runs the gate on every call.
+pub fn palette_line(entry: &IntuneActionEntry, row: &IntuneDeviceRow) -> String {
+    let verdict = if entry_allowed(entry, row) {
+        "allowed"
+    } else {
+        "refused — capability not declared"
+    };
+    if entry.dry_run_default {
+        format!("{} · dry-run born on · {verdict}", entry.label)
+    } else {
+        format!("{} · {verdict}", entry.label)
+    }
+}
+
+/// Load the device rows the front ends render, through the same
+/// configuration resolution the server runs at startup: the file
+/// config's `[intune]` slot resolved into a service, then the
+/// device list projected into rows. The transport is the mock
+/// unless a complete live slot is configured — resolution fails
+/// closed, exactly as the server's does, and a failure surfaces
+/// here as the page's error string, never a silent fallback.
+/// Returns the rows and the serving transport's kind.
+pub fn load_rows() -> Result<(Vec<IntuneDeviceRow>, &'static str), String> {
+    let file =
+        bacchetta::config::file_config().map_err(|e| format!("{}: {}", e.code, e.message))?;
+    let config = bacchetta::intune::IntuneConfig::resolve(&file.intune)
+        .map_err(|e| format!("{}: {}", e.code, e.message))?;
+    let service = bacchetta::intune::IntuneService::from_config(config)
+        .map_err(|e| format!("{}: {}", e.code, e.message))?;
+    let kind = service.transport_kind();
+    let devices = service
+        .list_devices(&serde_json::json!({}))
+        .map_err(|e| format!("{}: {}", e.code, e.message))?;
+    let rows = devices
+        .iter()
+        .filter_map(|d| IntuneDeviceRow::from_json(&d.to_json()))
+        .collect();
+    Ok((rows, kind))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,5 +272,35 @@ mod tests {
             .expect("wipe entry");
         assert!(entry_allowed(wipe, &row));
         assert!(row.table_line().contains("unsupervised"));
+    }
+
+    #[test]
+    fn palette_line_names_the_verdict_and_the_born_dry_run() {
+        let row = IntuneDeviceRow::from_json(&json!({
+            "id": "md-unsupervised-002",
+            "name": "iPad — Reception",
+            "serial": "DMPR0002K4T1",
+            "model": "iPad14,5",
+            "os_version": "26.0",
+            "compliance": "noncompliant",
+            "is_supervised": false,
+            "capabilities": ["intune_read", "intune_sync", "intune_lock", "intune_wipe"],
+        }))
+        .expect("row parses");
+        let palette = action_palette();
+        let wipe = palette
+            .iter()
+            .find(|e| e.gate_action == "intune_wipe")
+            .expect("wipe entry");
+        let line = palette_line(wipe, &row);
+        assert!(line.contains("dry-run born on"), "{line}");
+        assert!(line.contains("allowed"), "{line}");
+        let locate = palette
+            .iter()
+            .find(|e| e.gate_action == "intune_locate")
+            .expect("locate entry");
+        let line = palette_line(locate, &row);
+        assert!(line.contains("refused"), "{line}");
+        assert!(!line.contains("dry-run"), "{line}");
     }
 }
