@@ -3,8 +3,9 @@
 //! Two seams, both deliberately small:
 //!
 //! - [`ByteStream`] — one ordered byte stream with bounded reads
-//!   and writes. Production streams are the usbmuxd Unix socket
-//!   (and the per-device pipes `Connect` turns it into); test
+//!   and writes. Production streams are the usbmuxd endpoint (a
+//!   Unix socket on Unix, TCP on Windows) and the per-device
+//!   pipes `Connect` turns it into; test
 //!   streams are in-memory duplex pipes whose far end is the
 //!   simulated peer. The protocol modules speak only to this
 //!   trait, so the wire code the fixtures exercise is the wire
@@ -21,6 +22,7 @@
 
 use std::future::Future;
 use std::io;
+#[cfg(unix)]
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::time::Duration;
@@ -139,15 +141,31 @@ pub trait MuxFactory: Send + Sync {
     fn open_mux(&self) -> BoxFuture<'_, UsbResult<Box<dyn ByteStream>>>;
 }
 
-/// The production factory: the system usbmuxd's Unix socket.
-/// The path is the daemon's standard `/var/run/usbmuxd`,
-/// overridable by `BACCHETTA_USBMUXD_SOCKET` for nonstandard
-/// hosts and test harnesses.
+/// The production factory: the system usbmuxd.
+///
+/// The mux endpoint is platform-shaped. On Unix, usbmuxd serves
+/// a Unix socket at the standard path `/var/run/usbmuxd`. On
+/// Windows there are no Unix sockets: the Apple Mobile Device
+/// Service serves the same usbmux protocol over TCP at
+/// `127.0.0.1:27015`, the standard usbmux port. The override
+/// variable `BACCHETTA_USBMUXD_SOCKET` names the endpoint on
+/// both platforms — a socket path on Unix, a `host:port`
+/// address on Windows — for nonstandard hosts and test
+/// harnesses.
 pub struct SystemMuxFactory {
+    #[cfg(unix)]
     socket_path: PathBuf,
+    #[cfg(not(unix))]
+    address: std::net::SocketAddr,
 }
 
+/// The standard usbmux TCP port, and the loopback endpoint
+/// Windows' Apple Mobile Device Service listens on.
+#[cfg(not(unix))]
+const DEFAULT_MUX_ADDRESS: &str = "127.0.0.1:27015";
+
 impl SystemMuxFactory {
+    #[cfg(unix)]
     pub fn from_env() -> SystemMuxFactory {
         let socket_path = std::env::var_os("BACCHETTA_USBMUXD_SOCKET")
             .filter(|v| !v.is_empty())
@@ -156,39 +174,80 @@ impl SystemMuxFactory {
         SystemMuxFactory { socket_path }
     }
 
+    #[cfg(not(unix))]
+    pub fn from_env() -> SystemMuxFactory {
+        let address = std::env::var("BACCHETTA_USBMUXD_SOCKET")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .and_then(|v| v.parse::<std::net::SocketAddr>().ok())
+            .unwrap_or_else(|| {
+                DEFAULT_MUX_ADDRESS
+                    .parse()
+                    .expect("the constant mux address parses")
+            });
+        SystemMuxFactory { address }
+    }
+
+    #[cfg(unix)]
     pub fn with_path(socket_path: PathBuf) -> SystemMuxFactory {
         SystemMuxFactory { socket_path }
+    }
+
+    #[cfg(not(unix))]
+    pub fn with_address(address: std::net::SocketAddr) -> SystemMuxFactory {
+        SystemMuxFactory { address }
+    }
+
+    /// The endpoint in the shape the error messages name it.
+    fn describe(&self) -> String {
+        #[cfg(unix)]
+        {
+            format!("socket {}", self.socket_path.display())
+        }
+        #[cfg(not(unix))]
+        {
+            format!("tcp {}", self.address)
+        }
+    }
+
+    /// One connect attempt in the platform's native shape; the
+    /// caller bounds it with the transport timeout.
+    async fn connect(&self) -> io::Result<Box<dyn ByteStream>> {
+        #[cfg(unix)]
+        {
+            let stream = tokio::net::UnixStream::connect(&self.socket_path).await?;
+            Ok(Box::new(TokioStream::new(stream)) as Box<dyn ByteStream>)
+        }
+        #[cfg(not(unix))]
+        {
+            let stream = tokio::net::TcpStream::connect(self.address).await?;
+            Ok(Box::new(TokioStream::new(stream)) as Box<dyn ByteStream>)
+        }
     }
 }
 
 impl MuxFactory for SystemMuxFactory {
     fn open_mux(&self) -> BoxFuture<'_, UsbResult<Box<dyn ByteStream>>> {
         Box::pin(async move {
-            let stream = tokio::time::timeout(
-                TRANSPORT_TIMEOUT,
-                tokio::net::UnixStream::connect(&self.socket_path),
-            )
-            .await
-            .map_err(|_| {
-                UsbError::new(
-                    "transport_unavailable",
-                    format!(
-                        "usbmuxd socket {} did not answer within {}s",
-                        self.socket_path.display(),
-                        TRANSPORT_TIMEOUT.as_secs()
-                    ),
-                )
-            })?
-            .map_err(|e| {
-                UsbError::new(
-                    "transport_unavailable",
-                    format!(
-                        "cannot connect to usbmuxd at {}: {e}",
-                        self.socket_path.display()
-                    ),
-                )
-            })?;
-            Ok(Box::new(TokioStream::new(stream)) as Box<dyn ByteStream>)
+            let stream = tokio::time::timeout(TRANSPORT_TIMEOUT, self.connect())
+                .await
+                .map_err(|_| {
+                    UsbError::new(
+                        "transport_unavailable",
+                        format!(
+                            "usbmuxd {} did not answer within {}s",
+                            self.describe(),
+                            TRANSPORT_TIMEOUT.as_secs()
+                        ),
+                    )
+                })?
+                .map_err(|e| {
+                    UsbError::new(
+                        "transport_unavailable",
+                        format!("cannot connect to usbmuxd at {}: {e}", self.describe()),
+                    )
+                })?;
+            Ok(stream)
         })
     }
 }
