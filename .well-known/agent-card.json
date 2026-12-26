@@ -5,9 +5,9 @@
         "description": "This agent's interface is MCP over stdio, not A2A. The card is a capability manifest and discovery record, not an A2A endpoint declaration; no A2A endpoint exists for this agent. The params carry the invocation facts a client config generator needs to wire this server from the card alone.",
         "params": {
           "generatedFrom": {
-            "date": "2026-12-24",
+            "date": "2026-12-25",
             "generator": "gunsmith 0.16.0",
-            "sourceCommit": "e532f7d"
+            "sourceCommit": "d3aa368"
           },
           "implementation": "rmcp",
           "interface": "mcp",
@@ -29,6 +29,25 @@
             "bacchetta_device_reboot",
             "bacchetta_device_register",
             "bacchetta_gate_check",
+            "bacchetta_intune_app_assign",
+            "bacchetta_intune_app_list",
+            "bacchetta_intune_delete",
+            "bacchetta_intune_device_get",
+            "bacchetta_intune_device_list",
+            "bacchetta_intune_flow_get",
+            "bacchetta_intune_flow_list",
+            "bacchetta_intune_flow_run",
+            "bacchetta_intune_locate",
+            "bacchetta_intune_lock",
+            "bacchetta_intune_lost_mode",
+            "bacchetta_intune_policy_get",
+            "bacchetta_intune_policy_list",
+            "bacchetta_intune_policy_save",
+            "bacchetta_intune_reboot",
+            "bacchetta_intune_retire",
+            "bacchetta_intune_status",
+            "bacchetta_intune_sync",
+            "bacchetta_intune_wipe",
             "bacchetta_mdm_enrollment_profile",
             "bacchetta_mdm_queue",
             "bacchetta_mdm_send_push",
@@ -114,6 +133,14 @@
     },
     {
       "description": "bacchetta_supervision_identities: List the supervision identities held in this home: organization names and certificate fingerprints; bacchetta_supervision_identity_create: Mint a supervision identity (bacchetta_supervision_identities, bacchetta_supervision_identity_create, bacchetta_usb_backup, bacchetta_usb_device_get, bacchetta_usb_devices, bacchetta_usb_erase, bacchetta_usb_install_app, bacchetta_usb_install_profile, bacchetta_usb_os_restore, bacchetta_usb_pair, bacchetta_usb_prepare, bacchetta_usb_remove_profile, bacchetta_usb_restore_backup, bacchetta_usb_set_name, bacchetta_workflow_abandon, bacchetta_workflow_run, bacchetta_workflow_runs, bacchetta_workflow_start, bacchetta_workflow_step, bacchetta_workflow_template, bacchetta_workflow_templates).",
+      "id": "bacchetta-surface",
+      "name": "bacchetta surface",
+      "tags": [
+        "mcp"
+      ]
+    },
+    {
+      "description": "bacchetta_intune_app_assign: Assign an iOS app to a group with an intent (available / required / uninstall), or unassign with intent `none`; bacchetta_intune_app_list: List the iOS mobile-app catalogue with assignment summary (intent + target group); bacchetta_intune_delete: DESTRUCTIVE: delete an Intune device record (Graph DELETE on the managedDevice — removes the Intune record only); bacchetta_intune_device_get: Fetch one Intune managed device by its Graph id, with its declared capability ladder; bacchetta_intune_device_list: List Intune managed devices (iOS/iPadOS projection): id, name, serial, model, OS, compliance, supervision, enrollment type, declared capabilities; bacchetta_intune_flow_get: Fetch one flow definition with its ordered steps and step kinds; bacchetta_intune_flow_list: List the Configurator flow definitions (Setup Assistant, direct, ABM-add-via-iPhone, seamless-enrollment) with their destructive flags; bacchetta_intune_flow_run: Run a Configurator flow; bacchetta_intune_locate: Locate a supervised Intune device (Graph locateDevice); bacchetta_intune_lock: Remotely lock an Intune device (Graph remoteLock); bacchetta_intune_lost_mode: Enable (Graph beta — requires BACCHETTA_INTUNE_BETA=1) or disable lost mode on a supervised Intune device; bacchetta_intune_policy_get: Fetch one iOS configuration or compliance policy by id (`kind` selects the collection); bacchetta_intune_policy_list: List iOS device configuration profiles and compliance policies with assignment and device-status summary; bacchetta_intune_policy_save: Create or update an iOS configuration/compliance policy from an opaque JSON document: validated as JSON, size-bounded, and `@odata; bacchetta_intune_reboot: Reboot (or `mode`: shutdown) a supervised Intune device (Graph rebootNow / shutDown); bacchetta_intune_retire: DESTRUCTIVE: retire an Intune device (Graph retire — removes company data and management); bacchetta_intune_status: Intune module state: configured?, transport kind (mock/live), beta on/off, granted-scope summary; bacchetta_intune_sync: Ask an Intune device to check in now (Graph syncDevice); bacchetta_intune_wipe: DESTRUCTIVE: wipe an Intune device (Graph wipe) (bacchetta_intune_app_assign, bacchetta_intune_app_list, bacchetta_intune_delete, bacchetta_intune_device_get, bacchetta_intune_device_list, bacchetta_intune_flow_get, bacchetta_intune_flow_list, bacchetta_intune_flow_run, bacchetta_intune_locate, bacchetta_intune_lock, bacchetta_intune_lost_mode, bacchetta_intune_policy_get, bacchetta_intune_policy_list, bacchetta_intune_policy_save, bacchetta_intune_reboot, bacchetta_intune_retire, bacchetta_intune_status, bacchetta_intune_sync, bacchetta_intune_wipe).",
       "id": "bacchetta-surface",
       "name": "bacchetta surface",
       "tags": [
